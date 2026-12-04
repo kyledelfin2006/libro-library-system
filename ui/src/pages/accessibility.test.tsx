@@ -21,6 +21,18 @@ describe.each(['dark', 'light'])('axe (%s theme)', (theme) => {
     expect(await seriousViolations(container)).toEqual([]);
   });
 
+  it('/signin with demo accounts picked has no serious or critical violations', async () => {
+    document.documentElement.dataset.theme = theme;
+    vi.stubEnv('VITE_DEMO_ACCOUNTS', 'true');
+    try {
+      const { container, getByRole } = renderAt('/signin', null);
+      await userEvent.setup().click(getByRole('button', { name: /Student/ }));
+      expect(await seriousViolations(container)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(['/catalog', '/catalog/1', '/loans', '/account'])('%s has no serious or critical violations', async (path) => {
     document.documentElement.dataset.theme = theme;
     stubCatalog();
