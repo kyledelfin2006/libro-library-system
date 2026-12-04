@@ -29,7 +29,7 @@ The system is full-stack: a single-module Spring Boot REST API with a React/Type
 | API documentation | Springdoc OpenAPI 3; Swagger UI and `/v3/api-docs`                   |
 
 The Maven coordinates are `io.github.kyledelfin2006:library-api-system:1.0-SNAPSHOT`. The committed `mvnw`/`mvnw.cmd` scripts pin Maven 3.10.0 for local builds, CI, and Docker image builds.
-The POM overrides Boot's managed Jackson 3, Jackson 2, Spring Framework, and Tomcat versions with patched releases; revisit these overrides when Boot manages the same or newer versions. The runtime image also upgrades Alpine's `libexpat` package during its build.
+The POM overrides Boot's managed Jackson 3, Jackson 2, Spring Framework, and Tomcat versions with patched releases; revisit these overrides when Boot manages the same or newer versions. The runtime image also runs `apk upgrade` during its build so released Alpine security fixes apply before the pinned base digest is refreshed.
 
 ## Repository Map
 
