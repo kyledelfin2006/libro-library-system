@@ -31,6 +31,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -316,12 +317,17 @@ public class LoanService {
      * <p>The balance adds the unsettled fines frozen on closed loans to the fines still accruing on overdue active
      * loans, so it matches the sum of the unsettled fines shown in the borrower's history.</p>
      *
+     * <p>The totals come from several queries, so they run at REPEATABLE READ: on PostgreSQL every query in the
+     * transaction then reads one snapshot. At the default READ COMMITTED, a return committing between the overdue
+     * query and the frozen-fine sum would count that loan's fine twice, once live and once frozen. A read-only
+     * transaction cannot hit a serialization failure, so this needs no retry.</p>
+     *
      * @param callerUniversityId university ID from the authenticated principal
      * @return lifetime, active, and overdue counts and the PHP balance
      * @throws UserNotFoundException if the authenticated account no longer exists
      * @throws AccessDeniedException if the caller is not a student or faculty borrower
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BorrowerSummaryDTO getBorrowerSummary(String callerUniversityId) {
         // Only borrowers have a borrowing dashboard; the route gate is repeated here from the stored role.
         User caller = userRepository.findByUniversityId(callerUniversityId)
@@ -330,7 +336,8 @@ public class LoanService {
             throw new AccessDeniedException("Only students and faculty have a borrowing summary");
         }
 
-        // One clock reading keeps the overdue count and the live fines consistent.
+        // One clock reading keeps the overdue count and the live fines consistent; the transaction's snapshot keeps
+        // the queries below consistent with each other.
         LocalDateTime now = LocalDateTime.now(libraryClock);
         List<Loan> overdueLoans = loanRepository.findByBorrower_UniversityIdAndStatusAndDueAtBefore(
                 callerUniversityId, LoanStatus.ACTIVE, now);
