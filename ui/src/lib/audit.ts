@@ -7,6 +7,7 @@ const ACTION_LABEL: Record<string, string> = {
   BOOK_CHANGED: 'Book changed',
   BOOK_DELETED: 'Book deleted',
   LOAN_MARKED_LOST: 'Loan marked lost',
+  LOAN_FINE_SETTLED: 'Loan fine settled',
   ACCOUNT_CREATED: 'Account created',
   PROFILE_CHANGED: 'Profile changed',
   PASSWORD_CHANGED: 'Password changed',

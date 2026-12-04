@@ -6,8 +6,11 @@ import app.audit.service.AuditService;
 import app.book.entity.Book;
 import app.book.entity.BookCopyStatus;
 import app.book.repository.BookRepository;
+import app.loan.dto.BorrowerSummaryDTO;
 import app.loan.dto.LoanResponseDTO;
+import app.loan.entity.FineSettlement;
 import app.loan.entity.Loan;
+import app.loan.entity.LoanOutcome;
 import app.loan.entity.LoanStatus;
 import app.loan.exception.LoanConflictException;
 import app.loan.exception.LoanNotFoundException;
@@ -40,6 +43,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -80,7 +84,8 @@ class LoanServiceTest {
     @BeforeEach
     void setUp() {
         loanService = new LoanService(
-                loanRepository, userRepository, bookRepository, new LoanMapper(), LIBRARY_CLOCK, audit);
+                loanRepository, userRepository, bookRepository, new LoanMapper(TestFinePolicies.standard()), LIBRARY_CLOCK,
+                TestFinePolicies.standard(), audit);
     }
 
     /** Verifies a student checkout creates an active 14-day loan from the authenticated identity. */
@@ -220,7 +225,7 @@ class LoanServiceTest {
         User borrower = user(UserRole.STUDENT, BORROWER_ID);
         User staff = user(UserRole.ADMINISTRATOR, STAFF_ID);
         Loan loan = activeLoan(borrower, book());
-        loan.markLost(staff, NOW.minusMinutes(1));
+        loan.markLost(staff, NOW.minusMinutes(1), BigDecimal.ZERO);
         when(loanRepository.findByIdForUpdate(LOAN_ID)).thenReturn(Optional.of(loan));
 
         assertEquals("LOAN_NOT_ACTIVE", assertThrows(LoanConflictException.class,
@@ -272,6 +277,149 @@ class LoanServiceTest {
         assertThrows(AccessDeniedException.class, () -> loanService.markLost(STAFF_ID, LOAN_ID));
 
         verify(bookRepository, never()).findByIdForUpdate(any());
+    }
+
+    /** A late return freezes the overdue fine on the loan and reports it as a late return. */
+    @Test
+    void returnLoan_freezesOverdueFine() {
+        // Due 2 days and 1 hour ago: three started days at ₱5.
+        Loan loan = new Loan(user(UserRole.STUDENT, BORROWER_ID), book(),
+                NOW.minusDays(16).minusHours(1), NOW.minusDays(2).minusHours(1));
+        when(loanRepository.findByIdForUpdate(LOAN_ID)).thenReturn(Optional.of(loan));
+
+        LoanResponseDTO response = loanService.returnLoan(BORROWER_ID, LOAN_ID);
+
+        assertEquals(new BigDecimal("15.00"), loan.getFineAmount());
+        assertEquals(LoanOutcome.RETURNED_LATE, response.outcome());
+        assertEquals(new BigDecimal("15.00"), response.fine().amount());
+        assertFalse(response.fine().settled());
+    }
+
+    /** An on-time return stores a zero fine and reports no fine at all. */
+    @Test
+    void returnLoan_onTimeHasNoFine() {
+        Loan loan = activeLoan(user(UserRole.STUDENT, BORROWER_ID), book());
+        when(loanRepository.findByIdForUpdate(LOAN_ID)).thenReturn(Optional.of(loan));
+
+        LoanResponseDTO response = loanService.returnLoan(BORROWER_ID, LOAN_ID);
+
+        assertEquals(new BigDecimal("0.00"), loan.getFineAmount());
+        assertEquals(LoanOutcome.RETURNED_ON_TIME, response.outcome());
+        assertNull(response.fine());
+    }
+
+    /** A lost overdue loan freezes one day of fine plus the ₱19.99 replacement cost. */
+    @Test
+    void markLost_freezesOverdueFinePlusReplacementCost() {
+        User staff = user(UserRole.LIBRARIAN, STAFF_ID);
+        Book copy = book();
+        Loan loan = new Loan(user(UserRole.FACULTY, BORROWER_ID), copy, NOW.minusDays(15), NOW.minusDays(1));
+        when(userRepository.findByUniversityId(STAFF_ID)).thenReturn(Optional.of(staff));
+        when(loanRepository.findByIdForUpdate(LOAN_ID)).thenReturn(Optional.of(loan));
+        when(bookRepository.findByIdForUpdate(BOOK_ID)).thenReturn(Optional.of(copy));
+
+        LoanResponseDTO response = loanService.markLost(STAFF_ID, LOAN_ID);
+
+        assertEquals(new BigDecimal("24.99"), loan.getFineAmount());
+        assertEquals(LoanOutcome.LOST, response.outcome());
+        assertEquals(new BigDecimal("24.99"), response.fine().amount());
+    }
+
+    /** Staff settle a fine within scope; the settlement is stored and audited. */
+    @Test
+    void settleFine_recordsSettlementAndAudits() {
+        User staff = user(UserRole.ADMINISTRATOR, STAFF_ID);
+        Loan loan = activeLoan(user(UserRole.STUDENT, BORROWER_ID), book());
+        loan.markReturned(NOW.minusDays(1), new BigDecimal("10.00"));
+        when(userRepository.findByUniversityId(STAFF_ID)).thenReturn(Optional.of(staff));
+        when(loanRepository.findByIdForUpdate(LOAN_ID)).thenReturn(Optional.of(loan));
+
+        LoanResponseDTO response = loanService.settleFine(STAFF_ID, LOAN_ID, FineSettlement.PAID);
+
+        assertTrue(response.fine().settled());
+        assertEquals(FineSettlement.PAID, response.fine().settlement());
+        assertEquals(NOW, loan.getFineSettledAt());
+        verify(audit).record(AuditAction.LOAN_FINE_SETTLED, AuditEntityType.LOAN, String.valueOf(LOAN_ID), null);
+    }
+
+    /** Borrowers cannot settle fines, even their own. */
+    @Test
+    void settleFine_rejectsBorrowerCaller() {
+        when(userRepository.findByUniversityId(BORROWER_ID))
+                .thenReturn(Optional.of(user(UserRole.STUDENT, BORROWER_ID)));
+
+        assertThrows(AccessDeniedException.class,
+                () -> loanService.settleFine(BORROWER_ID, LOAN_ID, FineSettlement.WAIVED));
+
+        verify(loanRepository, never()).findByIdForUpdate(any());
+        verifyNoInteractions(audit);
+    }
+
+    /** Assistants cannot settle another assistant's fine. */
+    @Test
+    void settleFine_rejectsOutOfScopeBorrower() {
+        User staff = user(UserRole.ADMINISTRATOR, STAFF_ID);
+        Loan loan = activeLoan(user(UserRole.ADMINISTRATOR, "2025-2222"), book());
+        loan.markReturned(NOW.minusDays(1), new BigDecimal("10.00"));
+        when(userRepository.findByUniversityId(STAFF_ID)).thenReturn(Optional.of(staff));
+        when(loanRepository.findByIdForUpdate(LOAN_ID)).thenReturn(Optional.of(loan));
+
+        assertThrows(AccessDeniedException.class,
+                () -> loanService.settleFine(STAFF_ID, LOAN_ID, FineSettlement.WAIVED));
+
+        assertNull(loan.getFineSettledAt());
+        verifyNoInteractions(audit);
+    }
+
+    /** The balance adds unsettled frozen fines to live fines on overdue loans. */
+    @Test
+    void getBorrowerSummary_addsFrozenAndLiveFines() {
+        when(userRepository.findByUniversityId(BORROWER_ID))
+                .thenReturn(Optional.of(user(UserRole.STUDENT, BORROWER_ID)));
+        // Due one day and one minute ago: two started days at ₱5.
+        Loan overdue = new Loan(user(UserRole.STUDENT, BORROWER_ID), book(),
+                NOW.minusDays(15), NOW.minusDays(1).minusMinutes(1));
+        when(loanRepository.findByBorrower_UniversityIdAndStatusAndDueAtBefore(BORROWER_ID, LoanStatus.ACTIVE, NOW))
+                .thenReturn(List.of(overdue));
+        when(loanRepository.sumUnsettledFrozenFines(BORROWER_ID)).thenReturn(new BigDecimal("15.00"));
+        when(loanRepository.countByBorrower_UniversityId(BORROWER_ID)).thenReturn(27L);
+        when(loanRepository.countByBorrower_UniversityIdAndStatus(BORROWER_ID, LoanStatus.ACTIVE)).thenReturn(2L);
+
+        BorrowerSummaryDTO summary = loanService.getBorrowerSummary(BORROWER_ID);
+
+        assertEquals(new BigDecimal("25.00"), summary.balance());
+        assertEquals(27L, summary.lifetimeBorrowedCount());
+        assertEquals(2L, summary.activeLoanCount());
+        assertEquals(1L, summary.overdueLoanCount());
+        assertEquals("PHP", summary.currency());
+        assertEquals(NOW, summary.asOf());
+    }
+
+    /** A borrower who owes nothing sees exactly 0.00. */
+    @Test
+    void getBorrowerSummary_reportsZeroBalanceWithTwoDecimals() {
+        when(userRepository.findByUniversityId(BORROWER_ID))
+                .thenReturn(Optional.of(user(UserRole.FACULTY, BORROWER_ID)));
+        when(loanRepository.findByBorrower_UniversityIdAndStatusAndDueAtBefore(BORROWER_ID, LoanStatus.ACTIVE, NOW))
+                .thenReturn(List.of());
+        when(loanRepository.sumUnsettledFrozenFines(BORROWER_ID)).thenReturn(BigDecimal.ZERO);
+
+        BorrowerSummaryDTO summary = loanService.getBorrowerSummary(BORROWER_ID);
+
+        assertEquals(new BigDecimal("0.00"), summary.balance());
+        assertEquals(0L, summary.lifetimeBorrowedCount());
+        assertEquals(0L, summary.overdueLoanCount());
+    }
+
+    /** Library staff have no borrowing summary; the service checks the stored role. */
+    @Test
+    void getBorrowerSummary_rejectsStaff() {
+        when(userRepository.findByUniversityId(STAFF_ID))
+                .thenReturn(Optional.of(user(UserRole.LIBRARIAN, STAFF_ID)));
+
+        assertThrows(AccessDeniedException.class, () -> loanService.getBorrowerSummary(STAFF_ID));
+
+        verifyNoInteractions(loanRepository);
     }
 
     /** Verifies librarian history scope includes library assistants. */

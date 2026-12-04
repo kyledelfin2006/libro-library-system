@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Optional;
@@ -43,6 +44,39 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
      */
     boolean existsByBorrower_UniversityIdAndStatusAndDueAtBefore(
             String universityId, LoanStatus status, LocalDateTime now);
+
+    /**
+     * Counts every loan a borrower ever made, whatever its status.
+     *
+     * @param universityId borrower university ID
+     * @return lifetime number of loans
+     */
+    long countByBorrower_UniversityId(String universityId);
+
+    /**
+     * Loads a borrower's active overdue loans with their copies, whose fines accrue live.
+     *
+     * @param universityId borrower university ID
+     * @param status active state to search
+     * @param now current library-local time
+     * @return overdue active loans with each book loaded for its replacement-cost cap
+     */
+    @EntityGraph(attributePaths = {"book"})
+    List<Loan> findByBorrower_UniversityIdAndStatusAndDueAtBefore(
+            String universityId, LoanStatus status, LocalDateTime now);
+
+    /**
+     * Sums the fines frozen on a borrower's closed loans that staff has not settled.
+     *
+     * @param universityId borrower university ID
+     * @return the unsettled frozen total, zero when there is none
+     */
+    @Query("""
+            SELECT COALESCE(SUM(l.fineAmount), 0) FROM Loan l
+            WHERE l.borrower.universityId = :universityId
+              AND l.fineAmount IS NOT NULL AND l.fineSettledAt IS NULL
+            """)
+    BigDecimal sumUnsettledFrozenFines(@Param("universityId") String universityId);
 
     /**
      * Checks whether the physical copy is already checked out.

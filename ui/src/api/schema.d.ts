@@ -214,9 +214,29 @@ export interface paths {
         };
         /**
          * View my loan history
-         * @description Returns active, returned, and lost loans for the authenticated caller. Page numbers are zero-based; page size defaults to 12 and is capped at 100. Allowed sort fields are id, borrowedAt, dueAt, returnedAt, and status; directions are asc or desc. Without a requested sort, results use borrowedAt descending then id descending. For a supplied sort, id descending is appended only when id is not already included. Overdue is calculated at request time.
+         * @description Returns active, returned, and lost loans for the authenticated caller. Page numbers are zero-based; page size defaults to 12 and is capped at 100. Allowed sort fields are id, borrowedAt, dueAt, returnedAt, and status; directions are asc or desc. Without a requested sort, results use borrowedAt descending then id descending. For a supplied sort, id descending is appended only when id is not already included. Overdue, outcome, and an active loan's fine are calculated at request time.
          */
         get: operations["myHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app/loans/me/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * View my borrowing summary
+         * @description Students and faculty only. Returns the lifetime number of loans, current and overdue loan counts, and the unsettled fine balance in PHP, including fines still accruing on overdue loans.
+         */
+        get: operations["mySummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -279,6 +299,26 @@ export interface paths {
          * @description Students and faculty may borrow an in-collection physical copy. Borrowing is blocked when the caller has an overdue loan or already has three active loans. Due time is 14 calendar days after checkout in Asia/Manila local time.
          */
         post: operations["borrow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app/loans/{loanId}/fine/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Settle a loan's fine
+         * @description Library assistants may settle student/faculty fines; librarians may also settle library-assistant fines. The whole fine is recorded as PAID or WAIVED and stops counting toward the borrower's balance. Only a returned or lost loan with a positive fine can be settled.
+         */
+        put: operations["settleFine"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -516,6 +556,20 @@ export interface components {
             timestamp?: number;
         };
         /** @description Success envelope returned by every successful API operation. Errors use ErrorResponse instead. */
+        ApiResponseBorrowerSummaryDTO: {
+            /** @description Operation result. The schema is specialized to each endpoint's response type. */
+            data?: components["schemas"]["BorrowerSummaryDTO"];
+            /** @description Human-readable operation result. */
+            message?: string;
+            /** @description Whether the operation completed successfully. */
+            success?: boolean;
+            /**
+             * Format: int64
+             * @description Response creation time as Unix epoch milliseconds.
+             */
+            timestamp?: number;
+        };
+        /** @description Success envelope returned by every successful API operation. Errors use ErrorResponse instead. */
         ApiResponseBuildInfoDTO: {
             /** @description Operation result. The schema is specialized to each endpoint's response type. */
             data?: components["schemas"]["BuildInfoDTO"];
@@ -708,6 +762,33 @@ export interface components {
             /** @description Normalized book title. */
             title?: string;
         };
+        /** @description Borrower account totals. The balance includes fines still accruing on overdue loans. */
+        BorrowerSummaryDTO: {
+            /**
+             * Format: int64
+             * @description Loans still checked out.
+             */
+            activeLoanCount?: number;
+            /**
+             * Format: date-time
+             * @description Asia/Manila local time the balance was calculated.
+             */
+            asOf?: string;
+            /** @description Unsettled fines in PHP with two decimals; 0.00 when nothing is owed. */
+            balance?: number;
+            /** @description Currency of the balance. */
+            currency?: string;
+            /**
+             * Format: int64
+             * @description Every loan ever made, including returned and lost ones.
+             */
+            lifetimeBorrowedCount?: number;
+            /**
+             * Format: int64
+             * @description Checked-out loans past their due time.
+             */
+            overdueLoanCount?: number;
+        };
         BuildInfoDTO: {
             buildTime?: string;
             /** @description Short source commit or unknown locally */
@@ -739,6 +820,26 @@ export interface components {
              * @description Response creation time as Unix epoch milliseconds.
              */
             timestamp?: number;
+        };
+        /** @description Fine on one loan in PHP. Absent (null) when the loan carries no fine. */
+        FineDTO: {
+            /** @description Amount in PHP with two decimals. Grows daily while the loan is active and overdue. */
+            amount?: number;
+            /** @description True once staff recorded the fine as paid or waived. */
+            settled?: boolean;
+            /**
+             * @description PAID or WAIVED once settled; null while owed.
+             * @enum {string|null}
+             */
+            settlement?: "PAID" | "WAIVED" | null;
+        };
+        /** @description How staff closed the loan's whole fine. Partial payments are not supported. */
+        FineSettlementRequestDTO: {
+            /**
+             * @description PAID or WAIVED.
+             * @enum {string}
+             */
+            settlement: "PAID" | "WAIVED";
         };
         LibraryStatisticsDTO: {
             /** @description Book with the highest replacement cost, or null when the collection is empty. */
@@ -772,6 +873,8 @@ export interface components {
              * @description Due time in Asia/Manila local time.
              */
             dueAt?: string;
+            /** @description Fine in PHP, or null when the loan carries no fine. */
+            fine?: components["schemas"]["FineDTO"];
             /**
              * Format: int64
              * @description Loan identifier.
@@ -784,6 +887,11 @@ export interface components {
             lostAt?: string | null;
             /** @description Staff member who recorded the copy as lost; null otherwise. */
             lostByUniversityId?: string | null;
+            /**
+             * @description What the loan means for the borrower now: ON_LOAN, OVERDUE, RETURNED_ON_TIME, RETURNED_LATE, or LOST.
+             * @enum {string}
+             */
+            outcome?: "ON_LOAN" | "OVERDUE" | "RETURNED_ON_TIME" | "RETURNED_LATE" | "LOST";
             /** @description Calculated from active status and the current library time; not stored. */
             overdue?: boolean;
             /**
@@ -1661,6 +1769,44 @@ export interface operations {
             };
         };
     };
+    mySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Borrower summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBorrowerSummaryDTO"];
+                };
+            };
+            /** @description Bearer token is missing or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Only students and faculty have a borrowing summary */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     topTitles: {
         parameters: {
             query?: {
@@ -1810,6 +1956,77 @@ export interface operations {
                 };
             };
             /** @description Copy is already borrowed or lost, or borrower cannot borrow yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    settleFine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loanId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FineSettlementRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Fine settled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoanResponseDTO"];
+                };
+            };
+            /** @description Missing or unknown settlement */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Bearer token is missing or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller cannot settle this patron's fine */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Loan not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Loan has no fine to settle (FINE_NOT_SETTLEABLE) or it is already settled (FINE_ALREADY_SETTLED) */
             409: {
                 headers: {
                     [name: string]: unknown;

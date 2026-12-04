@@ -3,7 +3,10 @@ package app.loan.repository;
 import app.LibraryApplication;
 import app.book.entity.Book;
 import app.book.repository.BookRepository;
+import app.global.time.LibraryTime;
+import app.loan.dto.BorrowerSummaryDTO;
 import app.loan.dto.LoanResponseDTO;
+import app.loan.entity.FineSettlement;
 import app.loan.entity.Loan;
 import app.loan.entity.LoanStatus;
 import app.loan.service.LoanService;
@@ -140,7 +143,7 @@ class LoanPersistenceIT {
         Loan current = loanRepository.saveAndFlush(new Loan(faculty, secondCopy,
                 now.minusDays(1), now.plusDays(13)));
         Loan old = new Loan(assistant, thirdCopy, now.minusDays(30), now.minusDays(16));
-        old.markReturned(now.minusDays(20));
+        old.markReturned(now.minusDays(20), java.math.BigDecimal.ZERO);
         old = loanRepository.saveAndFlush(old);
 
         try {
@@ -164,6 +167,81 @@ class LoanPersistenceIT {
             loanRepository.deleteAllById(List.of(overdue.getId(), current.getId(), old.getId()));
             userRepository.deleteAllById(List.of(student.getId(), faculty.getId(), assistant.getId()));
             bookRepository.deleteAllById(List.of(firstCopy.getId(), secondCopy.getId(), thirdCopy.getId()));
+        }
+    }
+
+    /** PostgreSQL sums only unsettled frozen fines and the service adds live fines on overdue loans. */
+    @Test
+    void borrowerSummaryCountsHistoryAndAddsUnsettledFines() {
+        User borrower = createStudent();
+        User staff = createStaffLikeUser(UserRole.LIBRARIAN);
+        Book shared = createBook();
+        Book other = createBook();
+        LocalDateTime now = LibraryTime.now();
+        Loan lateUnsettled = new Loan(borrower, shared, now.minusDays(40), now.minusDays(26));
+        lateUnsettled.markReturned(now.minusDays(23), new BigDecimal("15.00"));
+        Loan lateSettled = new Loan(borrower, shared, now.minusDays(30), now.minusDays(16));
+        lateSettled.markReturned(now.minusDays(14), new BigDecimal("10.00"));
+        lateSettled.settleFine(staff, FineSettlement.PAID, now.minusDays(13));
+        // Due one day and one minute ago on a ₱10.00 copy: two started days, ₱10.00, at the cap.
+        Loan overdue = new Loan(borrower, shared, now.minusDays(15), now.minusDays(1).minusMinutes(1));
+        Loan current = new Loan(borrower, other, now.minusDays(1), now.plusDays(13));
+        List<Loan> loans = loanRepository.saveAllAndFlush(List.of(lateUnsettled, lateSettled, overdue, current));
+
+        try {
+            assertEquals(0, new BigDecimal("15.00").compareTo(
+                    loanRepository.sumUnsettledFrozenFines(borrower.getUniversityId())));
+
+            BorrowerSummaryDTO summary = loanService.getBorrowerSummary(borrower.getUniversityId());
+
+            assertEquals(4, summary.lifetimeBorrowedCount());
+            assertEquals(2, summary.activeLoanCount());
+            assertEquals(1, summary.overdueLoanCount());
+            assertEquals(new BigDecimal("25.00"), summary.balance());
+
+            Loan reloaded = loanRepository.findById(lateSettled.getId()).orElseThrow();
+            assertEquals(FineSettlement.PAID, reloaded.getFineSettlement());
+            assertEquals(0, new BigDecimal("10.00").compareTo(reloaded.getFineAmount()));
+        } finally {
+            loanRepository.deleteAllById(loans.stream().map(Loan::getId).toList());
+            userRepository.deleteAllById(List.of(borrower.getId(), staff.getId()));
+            bookRepository.deleteAllById(List.of(shared.getId(), other.getId()));
+        }
+    }
+
+    /** A borrower with no loans owes exactly 0.00; the empty SUM comes back as zero, not null. */
+    @Test
+    void borrowerSummaryIsZeroWithoutLoans() {
+        User borrower = createStudent();
+
+        try {
+            BorrowerSummaryDTO summary = loanService.getBorrowerSummary(borrower.getUniversityId());
+
+            assertEquals(0, summary.lifetimeBorrowedCount());
+            assertEquals(new BigDecimal("0.00"), summary.balance());
+        } finally {
+            userRepository.deleteById(borrower.getId());
+        }
+    }
+
+    /** Returning an overdue loan through the service stores the fine in the V8 column. */
+    @Test
+    void returningOverdueLoanPersistsFrozenFine() {
+        User borrower = createStudent();
+        Book copy = createBook();
+        LocalDateTime now = LibraryTime.now();
+        // Due 30 hours ago: two started days at ₱5.
+        Loan loan = loanRepository.saveAndFlush(new Loan(borrower, copy, now.minusDays(15), now.minusHours(30)));
+
+        try {
+            loanService.returnLoan(borrower.getUniversityId(), loan.getId());
+
+            Loan reloaded = loanRepository.findById(loan.getId()).orElseThrow();
+            assertEquals(0, new BigDecimal("10.00").compareTo(reloaded.getFineAmount()));
+        } finally {
+            loanRepository.deleteById(loan.getId());
+            userRepository.deleteById(borrower.getId());
+            bookRepository.deleteById(copy.getId());
         }
     }
 

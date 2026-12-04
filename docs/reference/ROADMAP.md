@@ -14,6 +14,7 @@ The pre-UI implementation plan is complete; its three parts are preserved in Git
 | Authentication | Local HS256 JWT login and stateless Bearer validation; issuer/audience are configured, maximum token lifetime is 900 seconds, and clock skew is 30 seconds |
 | Authorization | Book reads for all roles; ADMINISTRATOR/LIBRARIAN book CRUD; librarian creates faculty/library assistants; role-scoped service account checks |
 | Loans | Implemented in application and V4 migration; service/MVC rules, PostgreSQL invariants and concurrent checkout races covered |
+| Fines and borrower dashboard | PHP overdue and lost-copy fines frozen on close (V8), staff settlement, borrower summary route, and account dashboard |
 | LIBRARIAN role and target owner/directory rules | Implemented with JWT Bearer authentication |
 | UI backend additions | Stable business error codes, staff build info, audit events (V7), and scoped weekly/top-title loan aggregates |
 
@@ -49,6 +50,8 @@ See the permissions matrix in [Security Roles and JWT Guide](security-roles-and-
 - [x] Verify the V4-to-V5 upgrade path preserves existing replacement-cost values and schema validation.
 - [x] Run the V3-to-V4 PostgreSQL upgrade test, including V4 Hibernate validation and data preservation.
 - [x] Add `GET /app/users/me` for the authenticated profile and a role-scoped, filtered `GET /app/loans` staff list.
+- [x] Add PHP fines (V8): ₱5 per started overdue day capped at replacement cost, replacement charge on loss, effective-date guard, staff `PAID`/`WAIVED` settlement, and the borrower-only `GET /app/loans/me/summary`.
+- [x] Add a staff UI control for settling fines: `/staff/loans` shows each fine and offers Mark paid / Waive for an unsettled fine on a closed loan.
 
 ### 3. Replace HTTP Basic with local JWT authentication (implemented)
 

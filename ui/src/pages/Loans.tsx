@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
-import { listLoans, markLoanLost } from '../api/staff';
+import { listLoans, markLoanLost, settleLoanFine, type FineSettlement } from '../api/staff';
 import type { LoanResponse, LoanStatus } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { can } from '../auth/permissions';
@@ -10,6 +10,8 @@ import { useToast } from '../components/Toast';
 import { Button, Chip, Dialog, EmptyState, ErrorState, Pagination, Skeleton, type ChipTone } from '../components/ui';
 import { daysUntil, formatDate, formatDateTime, relativeDays } from '../lib/dates';
 import { describeError } from '../lib/forms';
+import { settleFineErrorMessage } from '../lib/loanMessages';
+import { formatPeso } from '../lib/money';
 
 const STATUSES: LoanStatus[] = ['ACTIVE', 'RETURNED', 'LOST'];
 const PAGE_SIZES = [12, 24, 48, 100];
@@ -21,7 +23,28 @@ export function LoanStatusChip({ loan }: { loan: LoanResponse }) {
   return <Chip tone={tone}>{loan.status === 'ACTIVE' ? 'Active' : loan.status === 'RETURNED' ? 'Returned' : 'Lost'}</Chip>;
 }
 
-/** Loan management for library staff: filters live in the URL; a row opens a detail panel with Mark as lost. */
+/** A loan's fine in PHP with its settlement state; a dash when the loan carries no fine. */
+function FineCell({ loan }: { loan: LoanResponse }) {
+  const fine = loan.fine;
+  if (!fine || fine.amount === undefined) return <>—</>;
+  const state = fine.settlement === 'WAIVED' ? ' (waived)' : fine.settled ? ' (paid)' : loan.status === 'ACTIVE' ? ' (accruing)' : ' (unpaid)';
+  return <>{formatPeso(fine.amount)}{state}</>;
+}
+
+/** Only a closed loan with an unsettled fine can be settled; an ACTIVE loan's fine is still accruing. */
+function isSettleable(loan: LoanResponse): boolean {
+  return !!loan.fine && !loan.fine.settled && loan.status !== 'ACTIVE';
+}
+
+interface SettleTarget {
+  loan: LoanResponse;
+  settlement: FineSettlement;
+}
+
+/**
+ * Loan management for library staff: filters live in the URL; a row opens a detail panel with Mark as lost and,
+ * for a closed loan with an unsettled fine, Mark paid and Waive.
+ */
 export function Loans() {
   const { user } = useAuth();
   const { notify } = useToast();
@@ -37,6 +60,7 @@ export function Loans() {
 
   const [borrowerDraft, setBorrowerDraft] = useState(borrower);
   const [lostTarget, setLostTarget] = useState<LoanResponse | null>(null);
+  const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null);
 
   /** Writes filters to the URL; any filter change returns to page one. */
   const setParams = (changes: Record<string, string | null>, keepPage = false) => {
@@ -70,8 +94,21 @@ export function Loans() {
     },
   });
 
+  // The list is already limited to borrowers in the caller's scope, so every settleable row is in scope; a 403 still maps to copy.
+  const settle = useMutation({
+    mutationFn: ({ loan, settlement }: SettleTarget) => settleLoanFine(loan.loanId, settlement),
+    onSuccess: (loan, { settlement }) =>
+      notify(`${settlement === 'PAID' ? 'Recorded payment for' : 'Waived'} the ${loan.bookTitle} fine.`),
+    onError: (e) => notify(settleFineErrorMessage(e), 'error'),
+    onSettled: async () => {
+      setSettleTarget(null);
+      await Promise.all(['staffLoans', 'loanCount', 'overdueLoans'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })));
+    },
+  });
+
   const hasFilters = !!status || overdue || !!borrower;
   const canLose = can(user?.userRole, 'markLoanLost');
+  const canSettle = can(user?.userRole, 'settleFine');
 
   return (
     <section>
@@ -122,6 +159,7 @@ export function Loans() {
                     <th scope="col" className="col-extra">Borrowed</th>
                     <th scope="col">Due</th>
                     <th scope="col">Status</th>
+                    <th scope="col">Fine</th>
                     <th scope="col"><span className="visually-hidden">Details</span></th>
                   </tr>
                 </thead>
@@ -134,6 +172,7 @@ export function Loans() {
                       <td data-label="Borrowed" className="col-extra">{formatDate(l.borrowedAt)}</td>
                       <td data-label="Due">{formatDate(l.dueAt)}</td>
                       <td data-label="Status"><LoanStatusChip loan={l} /></td>
+                      <td data-label="Fine"><FineCell loan={l} /></td>
                       <td>
                         <Button variant="secondary" onClick={() => setParams({ open: String(l.loanId) }, true)}>
                           Details<span className="visually-hidden"> for loan {l.loanId}</span>
@@ -165,6 +204,7 @@ export function Loans() {
               {selected.returnedAt && <div><dt>Returned</dt><dd>{formatDateTime(selected.returnedAt)}</dd></div>}
               {selected.lostAt && <div><dt>Lost</dt><dd>{formatDateTime(selected.lostAt)}</dd></div>}
               <div><dt>Status</dt><dd><LoanStatusChip loan={selected} /></dd></div>
+              <div><dt>Fine</dt><dd><FineCell loan={selected} /></dd></div>
             </dl>
             <div className="form-actions">
               <Button variant="secondary" onClick={() => { setBorrowerDraft(selected.borrowerUniversityId ?? ''); setParams({ borrower: selected.borrowerUniversityId ?? null, open: null }); }}>
@@ -172,6 +212,12 @@ export function Loans() {
               </Button>
               {canLose && selected.status === 'ACTIVE' && (
                 <Button variant="danger" onClick={() => setLostTarget(selected)}>Mark as lost</Button>
+              )}
+              {canSettle && isSettleable(selected) && (
+                <>
+                  <Button onClick={() => setSettleTarget({ loan: selected, settlement: 'PAID' })}>Mark paid</Button>
+                  <Button variant="secondary" onClick={() => setSettleTarget({ loan: selected, settlement: 'WAIVED' })}>Waive</Button>
+                </>
               )}
               <Button variant="secondary" onClick={() => setParams({ open: null }, true)}>Close</Button>
             </div>
@@ -189,6 +235,24 @@ export function Loans() {
         onClose={() => !lost.isPending && setLostTarget(null)}
       >
         <p>The loan closes and this copy can no longer be borrowed.</p>
+      </Dialog>
+
+      <Dialog
+        open={settleTarget !== null}
+        title={settleTarget?.settlement === 'WAIVED' ? 'Waive this fine?' : 'Mark this fine as paid?'}
+        confirmLabel={settleTarget?.settlement === 'WAIVED' ? 'Waive fine' : 'Mark paid'}
+        busy={settle.isPending}
+        onConfirm={() => settleTarget && settle.mutate(settleTarget)}
+        onClose={() => !settle.isPending && setSettleTarget(null)}
+      >
+        {settleTarget && (
+          <p>
+            {settleTarget.settlement === 'WAIVED'
+              ? `The whole ${formatPeso(settleTarget.loan.fine?.amount ?? 0)} fine for ${settleTarget.loan.bookTitle} is forgiven`
+              : `Record that ${settleTarget.loan.borrowerUniversityId ?? 'the borrower'} paid the whole ${formatPeso(settleTarget.loan.fine?.amount ?? 0)} fine for ${settleTarget.loan.bookTitle}`}
+            {' '}and no longer counts toward the borrower's balance. This cannot be undone.
+          </p>
+        )}
       </Dialog>
     </section>
   );

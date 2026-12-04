@@ -22,6 +22,12 @@ export function formatDate(local: string): string {
   return `${weekday} ${p.d} ${MONTHS[p.m - 1]} ${p.y}`;
 }
 
+/** "12-1-2006" (month-day-year, no leading zeros) for a Manila local date-time string, as in the borrowing history. */
+export function formatShortDate(local: string): string {
+  const p = parts(local);
+  return `${p.m}-${p.d}-${p.y}`;
+}
+
 /** "Sat 14 Nov 2026, 15:30" for a Manila local date-time string (the page footer says times are Manila time). */
 export function formatDateTime(local: string): string {
   return `${formatDate(local)}, ${local.slice(11, 16)}`;

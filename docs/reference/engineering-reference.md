@@ -109,7 +109,7 @@ library-api-system/
     |   |       `-- time/                    LibraryTime, LibraryClockConfig (Asia/Manila Clock bean)
     |   `-- resources/
     |       |-- application.properties       every setting and its default
-    |       `-- db/migration/                Flyway V1..V7 (forward-only)
+    |       `-- db/migration/                Flyway V1..V8 (forward-only)
     `-- test/
         |-- java/app/                        mirrors the main packages
         |   |-- **/*Test.java                unit and MVC-slice tests (Surefire, `./mvnw verify`)
@@ -412,7 +412,9 @@ Loan routes:
 | POST | `/app/loans/{bookId}` | Student/faculty borrows one physical copy; 14-calendar-day term | `ApiResponse<LoanResponseDTO>`, HTTP 201 |
 | PUT | `/app/loans/{loanId}/return` | Borrower returns own active loan | `ApiResponse<LoanResponseDTO>` |
 | PUT | `/app/loans/{loanId}/lost` | Authorized library staff resolves an active loan as lost | `ApiResponse<LoanResponseDTO>` |
-| GET | `/app/loans/me` | Caller reads own paged history | `ApiResponse<Page<LoanResponseDTO>>` |
+| GET | `/app/loans/me` | Caller reads own paged history; each loan has `outcome` and `fine` | `ApiResponse<Page<LoanResponseDTO>>` |
+| GET | `/app/loans/me/summary` | Student/faculty reads lifetime count, active/overdue counts, and PHP fine balance | `ApiResponse<BorrowerSummaryDTO>` |
+| PUT | `/app/loans/{loanId}/fine/settle` | Authorized staff records a closed loan's whole fine as `PAID` or `WAIVED` | `ApiResponse<LoanResponseDTO>` |
 | GET | `/app/loans` | Staff lists loans across permitted borrower roles; optional status, overdue, and borrower filters | `ApiResponse<Page<LoanResponseDTO>>` |
 | GET | `/app/loans/activity` | Scoped weekly checkout and return counts, zero-filled; `weeks` 1–52 | `ApiResponse<List<WeeklyLoanActivityDTO>>` |
 | GET | `/app/loans/top-titles` | Scoped ranking of checkout counts by title and author; `days` 1–365, `limit` 1–10 | `ApiResponse<List<TopTitleDTO>>` |
@@ -431,7 +433,7 @@ Only students and faculty can borrow or return. All roles can read their own his
 
 Book responses include advisory `available`: it is true for an `IN_COLLECTION` copy without an `ACTIVE` loan. `GET /app/books/query` combines optional `copyStatus` and `available` filters with its other filters before pagination. Checkout still enforces availability if it changes after a read. The user directory's `q` is a case-insensitive literal substring of university ID, first name, last name, or email; assistants may filter only student/faculty accounts, while librarians may also filter administrator accounts. An out-of-scope `role` filter returns 403.
 
-`GET /app/info` returns only `version`, `buildTime`, a short `commit`, and the configured `environment` label; unavailable local build metadata uses `unknown`. `GET /app/audit` accepts optional `actor`, `entityType`, `actorRole`, `targetRole`, Manila-local `from` and `to`, and page/sort parameters. It defaults to 12 rows, caps pages at 100, and permits sorting by `id`, `occurredAt`, `action`, or `entityType`. Librarians see all events; assistants see student/faculty account events and book/loan events. The visibility predicate applies before filtering and counting. Audit records account creation, profile changes, owner password changes, staff resets, account deletion, book creation/change/deletion, and lost-loan resolution in the same transaction as the change. It stores fixed-format event fields, not passwords, tokens, or request bodies; reads, logins, checkouts, returns, and rate-limit hits are not audit events. Flyway V7 creates `audit_event` and its time/entity indexes; actor IDs are text rather than foreign keys so account deletion preserves history. The [Operations Runbook](../devops/runbook.md) owns retention and backup policy.
+`GET /app/info` returns only `version`, `buildTime`, a short `commit`, and the configured `environment` label; unavailable local build metadata uses `unknown`. `GET /app/audit` accepts optional `actor`, `entityType`, `actorRole`, `targetRole`, Manila-local `from` and `to`, and page/sort parameters. It defaults to 12 rows, caps pages at 100, and permits sorting by `id`, `occurredAt`, `action`, or `entityType`. Librarians see all events; assistants see student/faculty account events and book/loan events. The visibility predicate applies before filtering and counting. Audit records account creation, profile changes, owner password changes, staff resets, account deletion, book creation/change/deletion, lost-loan resolution, and fine settlement in the same transaction as the change. It stores fixed-format event fields, not passwords, tokens, or request bodies; reads, logins, checkouts, returns, and rate-limit hits are not audit events. Flyway V7 creates `audit_event` and its time/entity indexes; actor IDs are text rather than foreign keys so account deletion preserves history. The [Operations Runbook](../devops/runbook.md) owns retention and backup policy.
 
 The staff chart routes use the same borrower-role scope as the staff loan list. `GET /app/loans/activity` defaults to 12 weeks (1–52), returns oldest-first Manila Monday buckets with checkout and return counts, and fills inactive weeks with zeros. `GET /app/loans/top-titles` defaults to a 90-day window (1–365) and five results (1–10), counting checkouts grouped by title and author across physical copies, with deterministic tie ordering. See the [Loan Implementation Guide](../guides/loan.md) for the loan contract.
 
@@ -469,7 +471,7 @@ Runtime driver used by the datasource to communicate with PostgreSQL. It is not 
 
 `spring-boot-starter-flyway` supplies the Boot 4 migration auto-configuration. Flyway 13.3.0 discovers versioned scripts in `classpath:db/migration`, records applied versions in `flyway_schema_history`, and migrates the database before JPA validation. The PostgreSQL module supplies database-specific Flyway support.
 
-Never edit a migration that may have been applied to a shared or persistent database. Add the next versioned migration (V8 or later for schema changes after the current V7). Migration filenames use Flyway's required double underscore between version and description; verify discovery during startup.
+Never edit a migration that may have been applied to a shared or persistent database. Add the next versioned migration (V9 or later for schema changes after the current V8). Migration filenames use Flyway's required double underscore between version and description; verify discovery during startup.
 
 ### Lombok
 
@@ -563,7 +565,7 @@ These defaults are set in `application.properties` and are intentional:
 
 ## Database Migration Rules
 
-`V1__create_books_table.sql` creates `books` with a `BIGSERIAL` ID, the `created_at` column, and indexes. `V2__create_users_table.sql` creates `users` with identity, role, course, major, uniqueness, format, and cross-field constraints, then inserts the historical `ADMINISTRATOR` account (library-assistant role) using the configured BCrypt hash. V3 adds the LIBRARIAN role and matching staff academic-field constraints. V4 adds `books.copy_status` and the `loans` table with state checks, foreign-key delete restrictions, borrower-history indexes, and the one-active-loan-per-copy index. V5 adds optional `books.description` and renames `price` to `replacement_cost` while preserving stored amounts. V6 adds `users.must_change_password` as non-null with a false default, preserving existing accounts. V7 adds `audit_event` and its time/entity indexes. No librarian or loan data is seeded. V1 was corrected before release while the application had no persistent data; once a migration is deployed to a persistent environment, follow the forward-only rule below instead.
+`V1__create_books_table.sql` creates `books` with a `BIGSERIAL` ID, the `created_at` column, and indexes. `V2__create_users_table.sql` creates `users` with identity, role, course, major, uniqueness, format, and cross-field constraints, then inserts the historical `ADMINISTRATOR` account (library-assistant role) using the configured BCrypt hash. V3 adds the LIBRARIAN role and matching staff academic-field constraints. V4 adds `books.copy_status` and the `loans` table with state checks, foreign-key delete restrictions, borrower-history indexes, and the one-active-loan-per-copy index. V5 adds optional `books.description` and renames `price` to `replacement_cost` while preserving stored amounts. V6 adds `users.must_change_password` as non-null with a false default, preserving existing accounts. V7 adds `audit_event` and its time/entity indexes. V8 adds the loan fine columns (`fine_amount`, `fine_settled_at`, `fine_settled_by_user_id`, `fine_settlement`) with checks that only closed loans carry a frozen fine and that a settlement needs a positive fine; existing loans keep `NULL` fines. No librarian or loan data is seeded. V1 was corrected before release while the application had no persistent data; once a migration is deployed to a persistent environment, follow the forward-only rule below instead.
 
 For every schema change:
 

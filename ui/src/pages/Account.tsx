@@ -1,31 +1,77 @@
+import { useQuery } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { changePassword } from '../api/auth';
 import { ApiError } from '../api/client';
+import { mySummary } from '../api/loans';
 import { deleteUser } from '../api/users';
 import { useAuth } from '../auth/AuthProvider';
 import { ROLE_LABEL, can } from '../auth/permissions';
+import { BorrowingHistoryTable } from '../components/BorrowingHistoryTable';
 import { PasswordChecklist } from '../components/PasswordChecklist';
 import { ProfileForm } from '../components/ProfileForm';
 import { PasswordField, TextField } from '../components/TextField';
 import { useToast } from '../components/Toast';
-import { Button, Dialog } from '../components/ui';
+import { Button, Dialog, ErrorState, Skeleton } from '../components/ui';
 import { describeError, useFocusFirstInvalid } from '../lib/forms';
+import { formatPeso } from '../lib/money';
 import { isPasswordValid } from '../lib/password';
 
 
-/** My Account: profile (read, then edit), password change, and a danger zone for students and faculty only. */
+/**
+ * My Account: for students and faculty, a borrowing dashboard (lifetime count, peso balance, history) first; then
+ * profile (read, then edit), password change, and a danger zone for students and faculty only.
+ */
 export function Account() {
   const { user } = useAuth();
   if (!user) return null;
   return (
     <section>
       <h1>My account</h1>
+      {can(user.userRole, 'borrowerSummary') && <BorrowingDashboard />}
       <div className="account-grid">
         <Profile />
         <Security />
       </div>
       {can(user.userRole, 'deleteOwnAccount') && <DangerZone />}
+    </section>
+  );
+}
+
+/** One labelled figure; the value shows a skeleton while loading. */
+function SummaryTile({ label, value, pending }: { label: string; value: string | number | undefined; pending: boolean }) {
+  return (
+    <div className="tile">
+      <span className="tile-label">{label}</span>
+      <span className="tile-value">{pending ? <Skeleton width={64} height={28} /> : (value ?? '-')}</span>
+    </div>
+  );
+}
+
+/** Lifetime borrowed count and current balance in PHP from the server, then the borrowing history table. */
+function BorrowingDashboard() {
+  const summary = useQuery({ queryKey: ['borrowerSummary'], queryFn: mySummary });
+  const data = summary.data;
+
+  return (
+    <section aria-labelledby="borrowing-heading">
+      <h2 id="borrowing-heading">Borrowing</h2>
+      {summary.isError ? (
+        <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />
+      ) : (
+        <div className="tiles">
+          <SummaryTile label="Books borrowed (lifetime)" value={data?.lifetimeBorrowedCount} pending={summary.isPending} />
+          <SummaryTile label="Current balance" value={data && formatPeso(data.balance)} pending={summary.isPending} />
+        </div>
+      )}
+      {data && data.balance > 0 && (
+        <p className="field-hint">
+          Pay this balance at the circulation desk.
+          {data.overdueLoanCount > 0 && ' Fines on overdue books keep growing each day until you return them.'}
+        </p>
+      )}
+      <h3>Borrowing history</h3>
+      <BorrowingHistoryTable />
     </section>
   );
 }

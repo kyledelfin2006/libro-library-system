@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
-import { book, fail, ok, pageOf, renderAt, routeFetch, staffUser } from '../test/render';
+import { book, fail, ok, patron, pageOf, renderAt, routeFetch, staffUser } from '../test/render';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -128,6 +128,74 @@ describe('loan management', () => {
     await user.click(await screen.findByRole('button', { name: 'Mark as lost' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Mark as lost' }));
     expect(await screen.findByText('This loan is no longer active.')).toBeInTheDocument();
+  });
+});
+
+describe('fine settlement', () => {
+  const owed = (over: Record<string, unknown> = {}) =>
+    loan({ status: 'RETURNED', overdue: false, returnedAt: '2026-11-05T10:00:00', fine: { amount: 35, settled: false, settlement: null }, ...over });
+  const withRow = (row: ReturnType<typeof loan>, extra: Parameters<typeof routeFetch>[0] = {}) =>
+    staffRoutes({ '/app/loans?': () => ok(pageOf([row])), ...extra });
+
+  it('shows the fine amount and offers Mark paid and Waive for an unsettled closed fine', async () => {
+    withRow(owed());
+    renderAt('/staff/loans?open=81', staffUser);
+    const panel = await screen.findByRole('complementary', { name: 'Loan 81 details' });
+    expect(within(panel).getByText(/₱35\.00 \(unpaid\)/)).toBeInTheDocument();
+    expect(screen.getByText(/₱35\.00 \(unpaid\)/, { selector: 'td' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Mark paid' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Waive' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['an active loan still accruing', loan({ fine: { amount: 10, settled: false, settlement: null } })],
+    ['a settled fine', owed({ fine: { amount: 35, settled: true, settlement: 'PAID' } })],
+    ['a loan without a fine', owed({ fine: null })],
+  ])('offers no settlement for %s', async (_label, row) => {
+    withRow(row);
+    renderAt('/staff/loans?open=81', staffUser);
+    await screen.findByRole('complementary');
+    expect(screen.queryByRole('button', { name: 'Mark paid' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Waive' })).toBeNull();
+  });
+
+  it('confirms in a dialog and sends the settlement in the PUT body', async () => {
+    const mock = withRow(owed(), {
+      '/app/loans/81/fine/settle': () => ok(owed({ fine: { amount: 35, settled: true, settlement: 'WAIVED' } })),
+    });
+    const user = userEvent.setup();
+    renderAt('/staff/loans?open=81', staffUser);
+    await user.click(await screen.findByRole('button', { name: 'Waive' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/₱35\.00 fine for 1984 is forgiven/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Waive fine' }));
+    expect(await screen.findByText('Waived the 1984 fine.')).toBeInTheDocument();
+    const call = mock.mock.calls.find((c) => c[0] === '/app/loans/81/fine/settle');
+    expect(call?.[1]?.method).toBe('PUT');
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ settlement: 'WAIVED' });
+    // The list is refetched after settling.
+    await waitFor(() => expect(mock.mock.calls.filter((c) => c[0].startsWith('/app/loans?')).length).toBeGreaterThan(1));
+  });
+
+  it.each([
+    [409, { code: 'FINE_ALREADY_SETTLED' }, 'This fine has already been settled.'],
+    [409, { code: 'FINE_NOT_SETTLEABLE' }, 'This loan has no fine to settle.'],
+    [403, {}, "You do not have permission to settle this borrower's fine."],
+  ])('explains a %i settlement failure in plain words', async (status, body, message) => {
+    withRow(owed(), { '/app/loans/81/fine/settle': () => fail(status, body) });
+    const user = userEvent.setup();
+    renderAt('/staff/loans?open=81', staffUser);
+    await user.click(await screen.findByRole('button', { name: 'Mark paid' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Mark paid' }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it('never offers settlement to a patron', async () => {
+    const mock = withRow(owed(), { '/app/loans/me': () => ok([]), '/app/books': () => ok(pageOf([])) });
+    renderAt('/staff/loans?open=81', patron);
+    expect(await screen.findByRole('heading', { name: 'Catalog' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark paid' })).toBeNull();
+    expect(mock.mock.calls.some((c) => c[0].includes('/fine/settle'))).toBe(false);
   });
 });
 
