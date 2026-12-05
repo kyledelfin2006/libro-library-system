@@ -27,6 +27,13 @@ export const listLoans = (f: LoanFilters) => request<Page<LoanResponse>>('GET', 
 /** Records an ACTIVE loan as lost: the loan closes and the copy can no longer be borrowed. */
 export const markLoanLost = (loanId: number) => request<LoanResponse>('PUT', `/app/loans/${loanId}/lost`);
 
+/** Whole-fine settlement a staff member records at the circulation desk. */
+export type FineSettlement = 'PAID' | 'WAIVED';
+
+/** Records a returned or lost loan's whole fine as PAID or WAIVED; it then stops counting toward the borrower's balance. */
+export const settleLoanFine = (loanId: number, settlement: FineSettlement) =>
+  request<LoanResponse>('PUT', `/app/loans/${loanId}/fine/settle`, { body: { settlement } });
+
 export const bookStats = () => request<LibraryStatistics>('GET', '/app/books/stats');
 export const loanActivity = (weeks = 12) => request<WeeklyActivity[]>('GET', `/app/loans/activity?weeks=${weeks}`);
 export const topTitles = (days = 90, limit = 5) =>

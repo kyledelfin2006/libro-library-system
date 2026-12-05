@@ -27,7 +27,10 @@ Overdue is a calculated condition, not a status: `status == ACTIVE && now.isAfte
 - Library assistants may view and resolve student/faculty loans. Librarians may also view and resolve assistant loans. Neither staff role can manage another librarian's loan history.
 - Staff marks a loan `LOST` through an explicit action. The loan records the staff member and time; the related physical book is marked `LOST` and cannot be borrowed again. This is a recorded resolution, not an automatic overdue transition.
 - Any loan history prevents deletion of its referenced book copy or user. The API returns `409 Conflict`; the foreign keys use `ON DELETE RESTRICT`.
-- There are no fines, penalty balances, borrower suspensions, or repeat-offender rules in this version. A lost loan closes the active loan slot but does not assess a penalty.
+- Fines are charged in Philippine pesos (PHP). Each started 24-hour period after `dueAt` costs `libro.fines.daily-rate` (default ₱5.00); returning exactly at `dueAt` costs nothing and one minute late costs one day. A loan's overdue fine never exceeds its copy's `replacementCost`. A lost copy costs its overdue fine up to `lostAt` plus the replacement cost. Loans due before `libro.fines.effective-from` accrue no overdue fine, and losses recorded before it carry no replacement charge. `FinePolicy` is the only place these rules are calculated.
+- A fine is frozen in `loans.fine_amount` when the loan is returned or marked lost, so later rate or replacement-cost changes do not alter it. An active overdue loan has no stored fine; its fine is calculated live on each read. Loans closed before V8 have `NULL`, which means no fine.
+- Staff record a closed loan's whole fine as `PAID` or `WAIVED` with `PUT /app/loans/{loanId}/fine/settle`, within the same borrower-role scope as lost-copy resolution. Partial payments are not supported. A settled fine no longer counts toward the balance. Settling an active loan or a zero fine returns 409 `FINE_NOT_SETTLEABLE`; settling again returns 409 `FINE_ALREADY_SETTLED`. Each settlement writes a `LOAN_FINE_SETTLED` audit event.
+- An unpaid balance does not block borrowing; only an overdue active loan does. There are no borrower suspensions or repeat-offender rules.
 - History uses zero-based pages, defaults to 12 rows per page, permits at most 100, and only allows `id`, `borrowedAt`, `dueAt`, `returnedAt`, or `status` as sort fields. Sort direction is `asc` or `desc`; without a requested sort, history uses `borrowedAt` descending then `id` descending.
 - The library-wide staff list at `GET /app/loans` uses the same pagination and sort rules. Optional `status` accepts `ACTIVE`, `RETURNED`, or `LOST`; `overdue=true` selects active loans whose due time is before the current Manila time; `borrower` selects one university ID. The query applies staff role scope and filters before counting pages. An unknown borrower returns 404; an out-of-scope borrower returns 403.
 - Staff chart routes use the same borrower-role scope as `GET /app/loans`: assistants count student/faculty loans; librarians also count assistant loans. `GET /app/loans/activity?weeks=12` returns oldest-first Monday-start Manila weeks with checkout and return counts, including zero-filled gaps (`weeks` 1–52, default 12). `GET /app/loans/top-titles?days=90&limit=5` ranks checkout counts by title and author across copies, breaking ties by title and author (`days` 1–365, default 90; `limit` 1–10, default 5). Invalid bounds return 400. The two aggregate queries return typed `WeeklyLoanActivityProjection` and `TopTitleProjection` rows rather than positional arrays; the response DTOs and routes are unchanged.
@@ -104,7 +107,9 @@ The controller handles HTTP binding and response status. `LoanService` owns vali
 | `POST /app/loans/{bookId}` | Students and faculty | Creates a loan; returns `201` and the loan DTO |
 | `PUT /app/loans/{loanId}/return` | Students and faculty, for their own active loan | Records the return; returns `200` |
 | `PUT /app/loans/{loanId}/lost` | Library assistants and librarians, within their target-role scope | Closes the loan as lost and marks the copy lost; returns `200` |
-| `GET /app/loans/me` | All four roles | Caller’s own paged loan history |
+| `GET /app/loans/me` | All four roles | Caller’s own paged loan history, with `outcome` and `fine` on each loan |
+| `GET /app/loans/me/summary` | Students and faculty | Lifetime loan count, active and overdue counts, and the unsettled fine balance in PHP |
+| `PUT /app/loans/{loanId}/fine/settle` | Library assistants and librarians, within their target-role scope | Records the whole fine as `PAID` or `WAIVED`; returns `200` |
 | `GET /app/loans` | Library assistants and librarians | Paged library-wide list within the staff role's borrower scope |
 | `GET /app/loans/activity` | Library assistants and librarians | Weekly checkout and return buckets in the same borrower scope |
 | `GET /app/loans/top-titles` | Library assistants and librarians | Most borrowed title and author groups in the same borrower scope |
@@ -124,11 +129,28 @@ Example checkout response data:
   "status": "ACTIVE",
   "overdue": false,
   "lostAt": null,
-  "lostByUniversityId": null
+  "lostByUniversityId": null,
+  "outcome": "ON_LOAN",
+  "fine": null
 }
 ```
 
-The timestamps intentionally have no UTC offset because the contract is Manila `LocalDateTime`. `overdue` is computed for the response and is not stored. A missing loan, book, or account returns `404`; a role/ownership violation returns `403` or the privacy-preserving `404` for another borrower's return attempt; an unavailable copy, overdue borrower, active-loan limit, terminal loan transition, or protected deletion returns `409`.
+The timestamps intentionally have no UTC offset because the contract is Manila `LocalDateTime`. `overdue` is computed for the response and is not stored. `outcome` is one of `ON_LOAN`, `OVERDUE`, `RETURNED_ON_TIME`, `RETURNED_LATE`, or `LOST`; a return exactly at `dueAt` is on time. `fine` is `null` when the loan carries no fine, otherwise `{ "amount": 15.00, "settled": false, "settlement": null }`.
+
+Example borrower summary data (`GET /app/loans/me/summary`):
+
+```json
+{
+  "lifetimeBorrowedCount": 27,
+  "activeLoanCount": 2,
+  "overdueLoanCount": 1,
+  "balance": 35.00,
+  "currency": "PHP",
+  "asOf": "2026-12-05T14:02:11"
+}
+```
+
+The lifetime count includes every status. The balance is the unsettled frozen fines plus the live fines on overdue active loans, rounded to two decimals, and is `0.00` when nothing is owed. Staff calling this route receive 403. A missing loan, book, or account returns `404`; a role/ownership violation returns `403` or the privacy-preserving `404` for another borrower's return attempt; an unavailable copy, overdue borrower, active-loan limit, terminal loan transition, or protected deletion returns `409`.
 
 ## Files and responsibilities
 
@@ -149,7 +171,7 @@ Prerequisites are Java 25 and Docker with Compose. The committed Maven Wrapper s
    docker compose up --build
    ```
 
-   Flyway applies V1 through V6 at startup. Do not use `docker compose down -v` unless you intentionally want to destroy the database volume.
+   Flyway applies V1 through V8 at startup. Do not use `docker compose down -v` unless you intentionally want to destroy the database volume.
 
 3. Run the default unit/MVC verification suite:
 
@@ -163,4 +185,4 @@ For a loan smoke test, have a library assistant or librarian create a book copy,
 
 ## Before extending the feature
 
-`LoanServiceTest` covers checkout, return, lost-resolution, staff listing, role scope, ownership, and paging. `LoanSecurityMvcTest` checks route roles and principal-derived identity. `BookPersistenceIT` covers fresh V1-to-V6 schema validation, the V4-to-V5 value-preserving upgrade, and the concurrent catalog-edit/lost-resolution race. `LoanPersistenceIT` covers staff query counts, return persistence, the one-active-loan index, and deletion restrictions. `LoanMigrationIT` checks V3-to-V4 data preservation and constraints; `LoanConcurrencyIT` covers concurrent checkouts. Do not edit an applied migration; add a new forward-only migration.
+`FinePolicyTest` covers day counting, the replacement-cost cap, losses, and the effective date; `LoanFineTest` covers outcomes and settlement transitions. `LoanServiceTest` covers checkout, return, lost-resolution, frozen fines, settlement, the borrower summary, staff listing, role scope, ownership, and paging. `LoanFineMigrationIT` checks the V7-to-V8 upgrade and fine constraints. `LoanSecurityMvcTest` checks route roles and principal-derived identity. `BookPersistenceIT` covers fresh V1-to-V6 schema validation, the V4-to-V5 value-preserving upgrade, and the concurrent catalog-edit/lost-resolution race. `LoanPersistenceIT` covers staff query counts, return persistence, the one-active-loan index, and deletion restrictions. `LoanMigrationIT` checks V3-to-V4 data preservation and constraints; `LoanConcurrencyIT` covers concurrent checkouts. Do not edit an applied migration; add a new forward-only migration.

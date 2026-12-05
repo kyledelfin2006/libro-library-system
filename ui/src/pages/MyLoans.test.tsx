@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const loan = (over: Record<string, unknown> = {}) => ({
   loanId: 5, borrowerUniversityId: '2025-4321', bookId: 9, bookTitle: 'Emma', borrowedAt: '2026-11-01T10:00:00',
-  dueAt: '2099-01-15T10:00:00', returnedAt: null, status: 'ACTIVE', overdue: false, ...over,
+  dueAt: '2099-01-15T10:00:00', returnedAt: null, status: 'ACTIVE', overdue: false, outcome: 'ON_LOAN', fine: null, ...over,
 });
 
 function routes(over: Parameters<typeof routeFetch>[0] = {}, loans: object[] = [loan(), loan({ loanId: 6, bookTitle: 'Dune' })]) {
@@ -90,11 +90,12 @@ describe('my loans', () => {
   });
 
   it('pages and sorts history with only the API-allowed sort fields', async () => {
-    const mock = routes({}, [loan({ status: 'RETURNED', returnedAt: '2026-11-05T10:00:00' })]);
+    const mock = routes({}, [loan({ status: 'RETURNED', outcome: 'RETURNED_ON_TIME', returnedAt: '2026-11-05T10:00:00' })]);
     const user = userEvent.setup();
     renderAt('/loans');
     await user.click(await screen.findByRole('tab', { name: 'History' }));
-    await screen.findAllByText('Returned');
+    expect(await screen.findByText('Successful')).toBeInTheDocument();
+    expect(screen.getByText('11-5-2026')).toBeInTheDocument();
     const select = screen.getByLabelText('Sort by');
     const values = within(select).getAllByRole('option').map((o) => (o as HTMLOptionElement).value.split(',')[0]);
     expect(new Set(values)).toEqual(new Set(['borrowedAt', 'dueAt', 'returnedAt', 'status']));

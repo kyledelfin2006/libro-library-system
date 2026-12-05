@@ -1,9 +1,97 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
-import { fail, ok, patron, renderAt, routeFetch, staffUser } from '../test/render';
+import { fail, ok, pageOf, patron, renderAt, routeFetch, staffUser } from '../test/render';
 
 afterEach(() => vi.unstubAllGlobals());
+
+const summary = (over: Record<string, unknown> = {}) => ({
+  lifetimeBorrowedCount: 27, activeLoanCount: 1, overdueLoanCount: 1, balance: 35, currency: 'PHP',
+  asOf: '2026-12-05T14:02:11', ...over,
+});
+
+const historyLoan = (over: Record<string, unknown> = {}) => ({
+  loanId: 1, borrowerUniversityId: '2025-4321', bookId: 9, bookTitle: 'Emma', borrowedAt: '2006-12-01T10:00:00',
+  dueAt: '2006-12-15T10:00:00', returnedAt: '2006-12-05T10:00:00', status: 'RETURNED', overdue: false,
+  outcome: 'RETURNED_ON_TIME', fine: null, ...over,
+});
+
+describe('borrowing dashboard', () => {
+  it('shows the lifetime count, the peso balance, and the history log', async () => {
+    routeFetch({
+      '/app/loans/me/summary': () => ok(summary()),
+      '/app/loans/me': () => ok(pageOf([
+        historyLoan(),
+        historyLoan({ loanId: 2, bookTitle: 'Dune', borrowedAt: '2006-12-03T10:00:00', dueAt: '2006-12-17T10:00:00',
+          returnedAt: '2007-01-29T10:00:00', outcome: 'RETURNED_LATE', fine: { amount: 19.99, settled: false, settlement: null } }),
+        historyLoan({ loanId: 3, bookTitle: 'Ulysses', returnedAt: null, status: 'ACTIVE', overdue: true, outcome: 'OVERDUE',
+          fine: { amount: 15, settled: false, settlement: null } }),
+      ], { size: 12 })),
+    });
+    renderAt('/account');
+
+    expect(await screen.findByText('27')).toBeInTheDocument();
+    expect(screen.getByText('₱35.00')).toBeInTheDocument();
+    expect(screen.getByText(/Pay this balance at the circulation desk\./)).toBeInTheDocument();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent))
+      .toEqual(['Book Name', 'Borrowed', 'Returned', 'Status']);
+    const emma = within(table).getByRole('row', { name: /Emma/ });
+    expect(within(emma).getByText('12-1-2006')).toBeInTheDocument();
+    expect(within(emma).getByText('12-5-2006')).toBeInTheDocument();
+    expect(within(emma).getByText('Successful')).toBeInTheDocument();
+    const dune = within(table).getByRole('row', { name: /Dune/ });
+    expect(within(dune).getByText('1-29-2007')).toBeInTheDocument();
+    expect(within(dune).getByText('Overdue')).toBeInTheDocument();
+    expect(within(dune).getByText(/₱19\.99 fine/)).toBeInTheDocument();
+    const ulysses = within(table).getByRole('row', { name: /Ulysses/ });
+    expect(within(ulysses).getByText('Not returned')).toBeInTheDocument();
+  });
+
+  it('shows a zero balance without the payment note', async () => {
+    routeFetch({
+      '/app/loans/me/summary': () => ok(summary({ lifetimeBorrowedCount: 0, activeLoanCount: 0, overdueLoanCount: 0, balance: 0 })),
+      '/app/loans/me': () => ok(pageOf([], { size: 12 })),
+    });
+    renderAt('/account');
+
+    expect(await screen.findByText('₱0.00')).toBeInTheDocument();
+    expect(screen.queryByText(/circulation desk/)).toBeNull();
+    expect(await screen.findByText('No loan history yet.')).toBeInTheDocument();
+  });
+
+  it('marks settled fines as paid or waived', async () => {
+    routeFetch({
+      '/app/loans/me/summary': () => ok(summary({ balance: 0, overdueLoanCount: 0 })),
+      '/app/loans/me': () => ok(pageOf([
+        historyLoan({ outcome: 'RETURNED_LATE', fine: { amount: 10, settled: true, settlement: 'WAIVED' } }),
+      ], { size: 12 })),
+    });
+    renderAt('/account');
+
+    expect(await screen.findByText(/₱10\.00 fine, waived/)).toBeInTheDocument();
+  });
+
+  it('offers retry when the summary cannot be read', async () => {
+    routeFetch({
+      '/app/loans/me/summary': () => fail(500),
+      '/app/loans/me': () => ok(pageOf([], { size: 12 })),
+    });
+    renderAt('/account');
+
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('is not shown to library staff, who have no borrowing summary', async () => {
+    const mock = routeFetch({});
+    renderAt('/account', staffUser);
+
+    expect(screen.getByRole('heading', { name: 'My account' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Borrowing' })).toBeNull();
+    await waitFor(() => expect(mock.mock.calls.some((c) => c[0].includes('/app/loans/me/summary'))).toBe(false));
+  });
+});
 
 describe('my account', () => {
   it('shows the profile read-only first, with the role label', async () => {
@@ -54,7 +142,8 @@ describe('my account', () => {
     await user.type(screen.getByLabelText('New password'), 'weak');
     await user.click(screen.getByRole('button', { name: 'Change password' }));
     expect(screen.getByText(/does not meet every requirement/)).toBeInTheDocument();
-    expect(mock).not.toHaveBeenCalled();
+    // The borrowing dashboard reads its own data; no password request may be sent.
+    expect(mock.mock.calls.filter((c) => c[0].includes('/password'))).toEqual([]);
   });
 
   it('changes the password and clears the fields', async () => {

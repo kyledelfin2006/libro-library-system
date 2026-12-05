@@ -105,3 +105,76 @@ describe('sign in', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in to the library' })).toBeInTheDocument();
   });
 });
+
+describe('demo accounts', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('stays hidden unless the build enables it', () => {
+    renderApp();
+    expect(screen.queryByRole('heading', { name: 'or try a demo account' })).toBeNull();
+    expect(screen.queryByText('2025-0001')).toBeNull();
+  });
+
+  it('offers only the public patron accounts', () => {
+    vi.stubEnv('VITE_DEMO_ACCOUNTS', 'true');
+    renderApp();
+    const cards = screen.getAllByRole('button', { name: /demo account/ });
+    expect(cards.map((c) => c.textContent)).toEqual([
+      expect.stringContaining('Student'), expect.stringContaining('Faculty'),
+    ]);
+    expect(screen.getByText("Sample data, reset regularly. Staff accounts aren't public.")).toBeInTheDocument();
+  });
+
+  it('fills the form, marks the card, and moves focus to Sign in without signing in', async () => {
+    vi.stubEnv('VITE_DEMO_ACCOUNTS', 'true');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderApp();
+    const faculty = screen.getByRole('button', { name: /Faculty/ });
+    await user.click(faculty);
+
+    expect(screen.getByLabelText('University ID')).toHaveValue('2025-0002');
+    expect(screen.getByLabelText('Password')).toHaveValue('DemoPatron@2026');
+    expect(faculty).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Faculty account filled in. Press Sign in to continue.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toHaveFocus();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('clears the selection when the user edits a field', async () => {
+    vi.stubEnv('VITE_DEMO_ACCOUNTS', 'true');
+    const user = userEvent.setup();
+    renderApp();
+    const student = screen.getByRole('button', { name: /Student/ });
+    await user.click(student);
+    await user.type(screen.getByLabelText('University ID'), '9');
+
+    expect(student).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText("Sample data, reset regularly. Staff accounts aren't public.")).toBeInTheDocument();
+  });
+
+  it('signs in with the filled demo credentials through the normal login', async () => {
+    vi.stubEnv('VITE_DEMO_ACCOUNTS', 'true');
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/app/auth/login') {
+        return Promise.resolve(json(200, { success: true, data: { accessToken: 't', tokenType: 'Bearer', expiresIn: 900, mustChangePassword: false } }));
+      }
+      if (url === '/app/users/me') return Promise.resolve(json(200, { success: true, data: me({ universityId: '2025-0001' }) }));
+      if (url.startsWith('/app/books/genre')) return Promise.resolve(json(200, { success: true, data: {} }));
+      return Promise.resolve(json(200, { success: true, data: { content: [], number: 0, size: 12, totalElements: 0, totalPages: 0 } }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(screen.getByRole('button', { name: /Student/ }));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('heading', { name: 'Catalog' })).toBeInTheDocument();
+    const login = fetchMock.mock.calls.find((c) => c[0] === '/app/auth/login') as unknown as [string, RequestInit];
+    expect(JSON.parse(login[1].body as string)).toEqual({ universityId: '2025-0001', password: 'DemoPatron@2026' });
+  });
+});

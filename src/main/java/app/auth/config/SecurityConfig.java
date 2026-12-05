@@ -137,8 +137,11 @@ public class SecurityConfig {
                         .hasAnyRole("STUDENT", "FACULTY")
                         .requestMatchers(HttpMethod.PUT, "/app/loans/*/return")
                         .hasAnyRole("STUDENT", "FACULTY")
-                        .requestMatchers(HttpMethod.PUT, "/app/loans/*/lost")
+                        .requestMatchers(HttpMethod.PUT, "/app/loans/*/lost", "/app/loans/*/fine/settle")
                         .hasAnyRole("ADMINISTRATOR", "LIBRARIAN")
+                        // The borrowing summary and fine balance belong to borrowers only.
+                        .requestMatchers(HttpMethod.GET, "/app/loans/me/summary")
+                        .hasAnyRole("STUDENT", "FACULTY")
                         .requestMatchers(HttpMethod.GET, "/app/loans/me")
                         .hasAnyRole("STUDENT", "FACULTY", "ADMINISTRATOR", "LIBRARIAN")
                         .requestMatchers(HttpMethod.GET, "/app/loans")

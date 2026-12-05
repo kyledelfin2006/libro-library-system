@@ -23,7 +23,7 @@
 
 ## Project Overview
 
-Libro is a full-stack library management system for the library of Aklan State University – College of Computer Studies (ASU-CCS): a Java 25 / Spring Boot REST API with a React and TypeScript web UI (`ui/`), backed by PostgreSQL. It manages physical book copies, user accounts, and loan history, with role-based screens for students, faculty, library assistants, and the librarian. Each catalog record is one physical copy, which keeps loan history accurate per copy (see [Domain Decisions](docs/guides/domain-decisions.md)).
+Libro is a full-stack library management system for the [Aklan State University – College of Computer Studies (ASU-CCS)](docs/guides/institutional-context.md) library. It pairs a Java 25 / Spring Boot REST API with a React + TypeScript [web UI](docs/guides/web-ui.md) (`ui/`) and PostgreSQL. It manages physical book copies, user accounts, and [loan history](docs/guides/loan.md), with role-based screens for students, faculty, library assistants, and the librarian ([roles and authentication](docs/reference/security-roles-and-jwt-guide.md)). Each catalog record represents one physical copy, keeping loan history accurate per copy (see [Domain Decisions](docs/guides/domain-decisions.md)).
 
 ## Table of Contents
 
@@ -245,7 +245,7 @@ Authorization: Bearer <signed JWT>
 | --- | --- | --- |
 | Books | `GET /app/books/query`, `GET /app/books/{id}`, `POST /app/books/add` | All roles read; library assistants and librarians write. Book responses include advisory `available`; query supports `available` and `copyStatus`. |
 | Users | `POST /app/users/signup`, `GET /app/users`, `GET /app/users/me`, `GET /app/users/{universityId}`, `PUT /app/users/{universityId}/password/reset` | Signup is public; the staff directory supports scoped `role` and text `q` filters. Profiles and resets remain role scoped. |
-| Loans | `POST /app/loans/{bookId}`, `PUT /app/loans/{loanId}/return`, `GET /app/loans/me`, `GET /app/loans`, `GET /app/loans/activity`, `GET /app/loans/top-titles` | Students/faculty borrow and return their own loans; staff get scoped lists and chart aggregates. |
+| Loans | `POST /app/loans/{bookId}`, `PUT /app/loans/{loanId}/return`, `GET /app/loans/me`, `GET /app/loans/me/summary`, `PUT /app/loans/{loanId}/fine/settle`, `GET /app/loans`, `GET /app/loans/activity`, `GET /app/loans/top-titles` | Students/faculty borrow and return their own loans and see their lifetime count and peso fine balance; staff settle fines and get scoped lists and chart aggregates. |
 | Staff | `GET /app/info`, `GET /app/audit` | Staff can see safe build details and role-scoped change history. |
 
 Successful responses use an `ApiResponse` envelope; errors use `ErrorResponse` with a `requestId` and optional stable `code`. List results are paginated (default size 12, maximum 100). Enable `LIBRO_API_DOCS_ENABLED=true` locally for `/swagger-ui.html` and `/v3/api-docs`; they are off by default. See the [Engineering Reference](docs/reference/engineering-reference.md) for the API inventory and response contracts, and the [Roles and JWT Guide](docs/reference/security-roles-and-jwt-guide.md) for permissions.

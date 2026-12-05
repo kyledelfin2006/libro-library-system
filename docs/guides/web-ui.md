@@ -24,9 +24,9 @@ Facts about the API stay in the controllers, OpenAPI, and the [Engineering Refer
 | `/change-password` | Signed in | Forced when `mustChangePassword` is true. The server does not block other routes, so this is a UI guard. |
 | `/status` | Public | Polls `/livez` and `/readyz` without credentials and draws the request path. It claims only what the probes show. |
 | `/catalog`, `/catalog/:id` | All roles | Grid and list views, debounced title search, filters, sort, pagination, all in the URL. Borrow on book detail for STUDENT and FACULTY only. |
-| `/loans` | All roles | My Loans: loan slots, current loans with Return (patrons only), paginated history. |
-| `/account` | All roles | Profile, password change, and a danger zone for STUDENT and FACULTY. |
-| `/dashboard`, `/staff/loans`, `/inventory` | Staff | KPI tiles and charts; loan management with Mark as lost; inventory CRUD. |
+| `/loans` | All roles | My Loans: loan slots, current loans with Return (patrons only), and the shared borrowing history table. |
+| `/account` | All roles | For STUDENT and FACULTY, a borrowing dashboard first: lifetime books borrowed and current balance in pesos from `GET /app/loans/me/summary`, then the borrowing history (Book Name, Borrowed, Returned, Status; dates as M-D-YYYY; `Successful` for on-time returns, `Overdue` for late or still-out loans, with any fine). Then profile, password change, and a danger zone for STUDENT and FACULTY. Staff see only the profile sections. |
+| `/dashboard`, `/staff/loans`, `/inventory` | Staff | KPI tiles and charts; loan management with a Fine column, Mark as lost, and Mark paid / Waive for an unsettled fine on a returned or lost loan (confirm dialog, `PUT /app/loans/{loanId}/fine/settle`); inventory CRUD. |
 | `/accounts` | Staff | Role-scoped directory; edit, staff password reset, delete; librarian-only creation of faculty and library assistants. |
 | `/audit` | Staff | Filterable change history. The server scopes it: assistants never see events about assistants or librarians, and are not offered those filters. |
 | `/version`, `/releases` | Staff | Running build from `/app/info`; release history generated at build time. |
@@ -70,6 +70,7 @@ ui/src/
 - **Production.** The API image does not contain the UI. The Caddy proxy serves `ui/dist`, bind-mounted read-only at `/srv/ui`, with an SPA fallback and a strict CSP (see the [Caddyfile](../../infra/caddy/Caddyfile)). The `ui` job in [`cd.yml`](../../.github/workflows/cd.yml) builds `ui/dist` from the validated commit and, after `deploy.sh` succeeds, the deploy job streams it to the VM and runs [`scripts/install-ui.sh`](../../scripts/install-ui.sh), which updates the directory in place.
 - **Release history.** `npm run build:history` writes `public/release-history.json` from GitHub Releases and successful CD runs during the CD build. The page says when it was generated. In local development, or if GitHub cannot be reached, it shows an empty state.
 - **Metrics.** The optional `metrics` Compose profile runs Prometheus and Grafana against the API's private management port (see the README's Docker section). Set `VITE_METRICS_URL` when building to show a dashboard link on the Version page.
+- **Demo accounts.** Build with `VITE_DEMO_ACCOUNTS=true` (for example in a gitignored `ui/.env.development.local`) to show "or try a demo account" under the sign-in form. Picking Student or Faculty fills the form with that public demo patron from `ui/src/lib/demoAccounts.ts`; the user still presses Sign in. Only the patron accounts in [Demo Accounts](demo-accounts.md) are listed, never staff. The panel is off in every build that does not set the variable.
 - **CSP.** `style-src` allows `'unsafe-inline'` because React sets inline styles on covers and charts. Scripts are same-origin only.
 
 ## Open items

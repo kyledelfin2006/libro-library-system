@@ -35,9 +35,10 @@ FROM eclipse-temurin:25-jre-alpine@sha256:e1898fd6a11fc965a994d8ace186fd3585aeb6
 WORKDIR /app
 
 # A dedicated system account: a compromised API process gets no root privileges.
-# libexpat is upgraded for a fixed Alpine CVE until the base image digest includes the patch.
+# `apk upgrade` applies every released Alpine security fix (busybox, OpenSSL, libexpat, ...) on top of the pinned
+# base digest, so the image scan does not fail each time Alpine patches a package before Temurin republishes.
 RUN addgroup -S libro && adduser -S -G libro libro \
-    && apk upgrade --no-cache libexpat
+    && apk upgrade --no-cache
 
 # Least to most frequently changed, matching the extract order above.
 COPY --from=build --chown=libro:libro /build/extracted/dependencies/ ./

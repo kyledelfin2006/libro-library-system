@@ -2,6 +2,8 @@ package app.loan.controller;
 
 import app.global.openapi.ErrorApiResponse;
 import app.global.response.ApiResponse;
+import app.loan.dto.BorrowerSummaryDTO;
+import app.loan.dto.FineSettlementRequestDTO;
 import app.loan.dto.LoanResponseDTO;
 import app.loan.dto.WeeklyLoanActivityDTO;
 import app.loan.dto.TopTitleDTO;
@@ -13,6 +15,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -24,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -149,6 +153,51 @@ public class LoanController {
     }
 
     /**
+     * Records that a closed loan's whole fine was paid or waived.
+     *
+     * @param loanId loan identifier from the route
+     * @param request whether the fine was paid or waived
+     * @param authentication authenticated librarian or library assistant
+     * @return HTTP 200 with the loan and its settled fine
+     */
+    @PutMapping("/{loanId}/fine/settle")
+    @Operation(summary = "Settle a loan's fine",
+            description = "Library assistants may settle student/faculty fines; librarians may also settle library-assistant fines. "
+                    + "The whole fine is recorded as PAID or WAIVED and stops counting toward the borrower's balance. "
+                    + "Only a returned or lost loan with a positive fine can be settled.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Fine settled")
+    @ErrorApiResponse(responseCode = "400", description = "Missing or unknown settlement")
+    @ErrorApiResponse(responseCode = "403", description = "Caller cannot settle this patron's fine")
+    @ErrorApiResponse(responseCode = "404", description = "Loan not found")
+    @ErrorApiResponse(responseCode = "409", description = "Loan has no fine to settle (FINE_NOT_SETTLEABLE) or it is already settled (FINE_ALREADY_SETTLED)")
+    public ResponseEntity<ApiResponse<LoanResponseDTO>> settleFine(
+            @PathVariable Long loanId,
+            @Valid @RequestBody FineSettlementRequestDTO request,
+            Authentication authentication
+    ) {
+        // The service records the authenticated staff account as the settler.
+        LoanResponseDTO loan = loanService.settleFine(authentication.getName(), loanId, request.settlement());
+        return ResponseEntity.ok(new ApiResponse<>(true, "Fine settled", loan));
+    }
+
+    /**
+     * Returns the authenticated borrower's dashboard totals.
+     *
+     * @param authentication authenticated student or faculty borrower
+     * @return HTTP 200 with lifetime and current counts and the PHP balance
+     */
+    @GetMapping("/me/summary")
+    @Operation(summary = "View my borrowing summary",
+            description = "Students and faculty only. Returns the lifetime number of loans, current and overdue loan counts, "
+                    + "and the unsettled fine balance in PHP, including fines still accruing on overdue loans.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Borrower summary", useReturnTypeSchema = true)
+    @ErrorApiResponse(responseCode = "403", description = "Only students and faculty have a borrowing summary")
+    public ResponseEntity<ApiResponse<BorrowerSummaryDTO>> mySummary(Authentication authentication) {
+        // Identity comes from the token, never from a request parameter.
+        return ResponseEntity.ok(ApiResponse.ok(loanService.getBorrowerSummary(authentication.getName())));
+    }
+
+    /**
      * Lists the authenticated caller's own loan history.
      *
      * @param pageable requested page and size
@@ -158,7 +207,7 @@ public class LoanController {
     @GetMapping("/me")
     @Operation(summary = "View my loan history",
             description = "Returns active, returned, and lost loans for the authenticated caller. "
-                    + HISTORY_PAGINATION_DESCRIPTION + " Overdue is calculated at request time.")
+                    + HISTORY_PAGINATION_DESCRIPTION + " Overdue, outcome, and an active loan's fine are calculated at request time.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Own loan-history page", useReturnTypeSchema = true)
     @ErrorApiResponse(responseCode = "400", description = "Unsupported sort property")
     public ResponseEntity<ApiResponse<Page<LoanResponseDTO>>> myHistory(

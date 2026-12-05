@@ -18,7 +18,8 @@ public enum AuditAction {
     BOOK_CREATED,
     BOOK_CHANGED,
     BOOK_DELETED,
-    LOAN_MARKED_LOST;
+    LOAN_MARKED_LOST,
+    LOAN_FINE_SETTLED;
 
     /**
      * Tells whether an anonymous caller performing this action is acting on their own new account.

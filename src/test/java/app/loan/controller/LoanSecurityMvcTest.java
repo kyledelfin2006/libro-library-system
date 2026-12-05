@@ -4,7 +4,11 @@ import app.LibraryApplication;
 import app.auth.config.JwtConfiguration;
 import app.auth.config.SecurityConfig;
 import app.global.exception.GlobalExceptionHandler;
+import app.loan.dto.BorrowerSummaryDTO;
+import app.loan.dto.FineDTO;
 import app.loan.dto.LoanResponseDTO;
+import app.loan.entity.FineSettlement;
+import app.loan.entity.LoanOutcome;
 import app.loan.entity.LoanStatus;
 import app.loan.service.LoanService;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +28,7 @@ import org.springframework.data.domain.Pageable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 import static org.mockito.Mockito.mock;
@@ -210,6 +215,72 @@ class LoanSecurityMvcTest {
         verifyNoInteractions(loanService);
     }
 
+    /** Borrowers read their own summary; the caller ID comes from the token. */
+    @Test
+    void borrowerCanReadOwnSummary() throws Exception {
+        when(loanService.getBorrowerSummary(BORROWER_ID)).thenReturn(new BorrowerSummaryDTO(
+                27, 2, 1, new BigDecimal("35.00"), "PHP", BORROWED_AT));
+
+        mockMvc.perform(get("/app/loans/me/summary").with(user(BORROWER_ID).roles("FACULTY")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lifetimeBorrowedCount").value(27))
+                .andExpect(jsonPath("$.data.balance").value(35.00))
+                .andExpect(jsonPath("$.data.currency").value("PHP"));
+
+        verify(loanService).getBorrowerSummary(BORROWER_ID);
+    }
+
+    /** Staff and anonymous callers never reach the borrower summary service. */
+    @Test
+    void summaryIsBorrowerOnly() throws Exception {
+        mockMvc.perform(get("/app/loans/me/summary"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/app/loans/me/summary").with(user("2025-8765").roles("ADMINISTRATOR")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/app/loans/me/summary").with(user("2025-8766").roles("LIBRARIAN")))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(loanService);
+    }
+
+    /** Staff settle a fine with the settlement from the body and the identity from the token. */
+    @Test
+    void assistantCanSettleFine() throws Exception {
+        LoanResponseDTO returned = loanResponse(LoanStatus.RETURNED);
+        LoanResponseDTO settled = new LoanResponseDTO(returned.loanId(), returned.borrowerUniversityId(),
+                returned.bookId(), returned.bookTitle(), returned.borrowedAt(), returned.dueAt(),
+                returned.returnedAt(), returned.status(), false, null, null, LoanOutcome.RETURNED_LATE,
+                new FineDTO(new BigDecimal("15.00"), true, FineSettlement.WAIVED));
+        when(loanService.settleFine("2025-8765", LOAN_ID, FineSettlement.WAIVED)).thenReturn(settled);
+
+        mockMvc.perform(put("/app/loans/{loanId}/fine/settle", LOAN_ID)
+                        .with(user("2025-8765").roles("ADMINISTRATOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"settlement\":\"WAIVED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fine.settled").value(true))
+                .andExpect(jsonPath("$.data.fine.settlement").value("WAIVED"));
+
+        verify(loanService).settleFine("2025-8765", LOAN_ID, FineSettlement.WAIVED);
+    }
+
+    /** Borrowers cannot settle fines, and a missing settlement is rejected before the service. */
+    @Test
+    void settleFineRequiresStaffAndASettlement() throws Exception {
+        mockMvc.perform(put("/app/loans/{loanId}/fine/settle", LOAN_ID)
+                        .with(user(BORROWER_ID).roles("STUDENT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"settlement\":\"PAID\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/app/loans/{loanId}/fine/settle", LOAN_ID)
+                        .with(user("2025-8765").roles("LIBRARIAN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(loanService);
+    }
+
     /** Verifies header-only stateless requests do not require a CSRF token. */
     @Test
     void borrowDoesNotRequireCsrfToken() throws Exception {
@@ -235,6 +306,12 @@ class LoanSecurityMvcTest {
                 status,
                 false,
                 status == LoanStatus.LOST ? BORROWED_AT.plusDays(1) : null,
-                status == LoanStatus.LOST ? "2025-8765" : null);
+                status == LoanStatus.LOST ? "2025-8765" : null,
+                switch (status) {
+                    case ACTIVE -> LoanOutcome.ON_LOAN;
+                    case RETURNED -> LoanOutcome.RETURNED_ON_TIME;
+                    case LOST -> LoanOutcome.LOST;
+                },
+                null);
     }
 }

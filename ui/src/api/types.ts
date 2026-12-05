@@ -19,7 +19,13 @@ export type LoginRequest = Schemas['LoginRequestDTO'];
 export type PasswordChangeRequest = Schemas['PasswordChangeRequestDTO'];
 export type BookResponse = RequiredFields<Schemas['BookResponseDTO'], 'id' | 'title' | 'author' | 'genre'>;
 export type LoanResponse = RequiredFields<Schemas['LoanResponseDTO'],
-  'loanId' | 'bookId' | 'bookTitle' | 'borrowedAt' | 'dueAt' | 'status' | 'overdue'>;
+  'loanId' | 'bookId' | 'bookTitle' | 'borrowedAt' | 'dueAt' | 'status' | 'overdue' | 'outcome'>;
+export type LoanOutcome = LoanResponse['outcome'];
+/** A loan's fine in PHP; the API sends null when the loan carries no fine. */
+export type LoanFine = RequiredFields<Schemas['FineDTO'], 'amount' | 'settled'>;
+/** Borrower dashboard totals (GET /app/loans/me/summary); balance is in PHP. */
+export type BorrowerSummary = RequiredFields<Schemas['BorrowerSummaryDTO'],
+  'lifetimeBorrowedCount' | 'activeLoanCount' | 'overdueLoanCount' | 'balance' | 'currency' | 'asOf'>;
 export type ErrorBody = Schemas['ErrorResponse'];
 export type BuildInfo = RequiredFields<Schemas['BuildInfoDTO'], 'version' | 'buildTime' | 'commit' | 'environment'>;
 

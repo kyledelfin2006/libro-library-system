@@ -4,7 +4,9 @@ import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { homePath } from '../auth/permissions';
 import { AuthLayout } from '../components/AuthLayout';
+import { DemoAccounts } from '../components/DemoAccounts';
 import { PasswordField, TextField } from '../components/TextField';
+import { DEMO_PASSWORD, demoAccountsEnabled, type DemoAccount } from '../lib/demoAccounts';
 import { describeError, useFocusFirstInvalid } from '../lib/forms';
 import { useCountdown } from '../lib/useCountdown';
 
@@ -18,6 +20,8 @@ export function SignIn() {
   const from = (location.state as { from?: string } | null)?.from;
 
   const form = useRef<HTMLFormElement>(null);
+  const submit = useRef<HTMLButtonElement>(null);
+  const [demoId, setDemoId] = useState<string | null>(null);
   const [universityId, setUniversityId] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -29,6 +33,16 @@ export function SignIn() {
   const throttled = secondsLeft !== null && secondsLeft > 0;
 
   useFocusFirstInvalid(form, attempt);
+
+  /** Fills the form with a demo patron and moves focus to Sign in; signing in stays an explicit press. */
+  function fillDemo(account: DemoAccount) {
+    setUniversityId(account.universityId);
+    setPassword(DEMO_PASSWORD);
+    setFieldErrors({});
+    setFormError(null);
+    setDemoId(account.universityId);
+    submit.current?.focus();
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -83,7 +97,10 @@ export function SignIn() {
         <TextField
           label="University ID"
           value={universityId}
-          onChange={(e) => setUniversityId(e.target.value)}
+          onChange={(e) => {
+            setUniversityId(e.target.value);
+            setDemoId(null);
+          }}
           error={fieldErrors.universityId}
           autoComplete="username"
           inputMode="numeric"
@@ -92,17 +109,21 @@ export function SignIn() {
         <PasswordField
           label="Password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setDemoId(null);
+          }}
           error={fieldErrors.password}
           autoComplete="current-password"
         />
-        <button type="submit" className="btn btn-primary" disabled={submitting || throttled}>
+        <button ref={submit} type="submit" className="btn btn-primary" disabled={submitting || throttled}>
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
       <p className="auth-alt">
         New student? <Link to="/register">Create an account</Link>
       </p>
+      {demoAccountsEnabled() && <DemoAccounts selected={demoId} onPick={fillDemo} />}
     </AuthLayout>
   );
 }

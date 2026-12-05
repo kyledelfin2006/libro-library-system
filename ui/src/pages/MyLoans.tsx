@@ -1,22 +1,16 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LOAN_SORT_FIELDS, myLoanHistory, myLoans, returnLoan, type LoanSortField } from '../api/loans';
+import { myLoans, returnLoan } from '../api/loans';
 import type { LoanResponse } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { can } from '../auth/permissions';
+import { BorrowingHistoryTable } from '../components/BorrowingHistoryTable';
 import { LoanLifecycle, LoanSlots, type SlotLoan } from '../components/LoanSlots';
 import { useToast } from '../components/Toast';
-import { Chip, Dialog, EmptyState, ErrorState, Pagination, Skeleton, type ChipTone } from '../components/ui';
+import { Chip, Dialog, EmptyState, ErrorState, Skeleton, type ChipTone } from '../components/ui';
 import { daysUntil, formatDate, formatDateTime, relativeDays } from '../lib/dates';
 import { returnErrorMessage } from '../lib/loanMessages';
-
-const SORT_LABELS: Record<LoanSortField, string> = {
-  borrowedAt: 'Borrowed date',
-  dueAt: 'Due date',
-  returnedAt: 'Returned date',
-  status: 'Status',
-};
 
 /** Status chip. Overdue comes from the server's flag, never from the browser clock. */
 function LoanStatus({ loan }: { loan: LoanResponse }) {
@@ -53,6 +47,7 @@ export function MyLoans() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['myLoans'] }),
         queryClient.invalidateQueries({ queryKey: ['loanHistory'] }),
+        queryClient.invalidateQueries({ queryKey: ['borrowerSummary'] }),
         queryClient.invalidateQueries({ queryKey: ['books'] }),
         queryClient.invalidateQueries({ queryKey: ['book'] }),
       ]);
@@ -128,7 +123,7 @@ export function MyLoans() {
         </div>
       ) : (
         <div role="tabpanel" id="panel-history" aria-labelledby="tab-history">
-          <History />
+          <BorrowingHistoryTable />
         </div>
       )}
 
@@ -148,85 +143,5 @@ export function MyLoans() {
         <p>This closes the loan and makes the copy available to others.</p>
       </Dialog>
     </section>
-  );
-}
-
-/** Paginated, sortable loan history (all statuses), sorted by the API's allowed fields only. */
-function History() {
-  const [page, setPage] = useState(0);
-  const [size, setSize] = useState(12);
-  const [sort, setSort] = useState<LoanSortField>('borrowedAt');
-  const [dir, setDir] = useState<'asc' | 'desc'>('desc');
-  const history = useQuery({
-    queryKey: ['loanHistory', page, size, sort, dir],
-    queryFn: () => myLoanHistory(page, size, sort, dir),
-    placeholderData: keepPreviousData,
-  });
-
-  return (
-    <>
-      <div className="toolbar">
-        <div className="field">
-          <label htmlFor="loan-sort">Sort by</label>
-          <select
-            id="loan-sort"
-            value={`${sort},${dir}`}
-            onChange={(e) => {
-              const [s, d] = e.target.value.split(',') as [LoanSortField, 'asc' | 'desc'];
-              setSort(s);
-              setDir(d);
-              setPage(0);
-            }}
-          >
-            {LOAN_SORT_FIELDS.flatMap((f) => [
-              <option key={`${f}d`} value={`${f},desc`}>{SORT_LABELS[f]}, newest first</option>,
-              <option key={`${f}a`} value={`${f},asc`}>{SORT_LABELS[f]}, oldest first</option>,
-            ])}
-          </select>
-        </div>
-      </div>
-      {history.isPending ? (
-        <Skeleton height={160} />
-      ) : history.isError && !history.data ? (
-        <ErrorState error={history.error} onRetry={() => void history.refetch()} />
-      ) : history.data && history.data.content.length === 0 ? (
-        <EmptyState title="No loan history yet." />
-      ) : history.data ? (
-        <>
-          <table className="loan-table record-cards">
-            <thead>
-              <tr>
-                <th scope="col">Book</th>
-                <th scope="col">Borrowed</th>
-                <th scope="col">Due</th>
-                <th scope="col">Returned</th>
-                <th scope="col">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.data.content.map((l) => (
-                <tr key={l.loanId}>
-                  <th scope="row" data-label="Book"><Link to={`/catalog/${l.bookId}`}>{l.bookTitle}</Link></th>
-                  <td data-label="Borrowed">{formatDate(l.borrowedAt)}</td>
-                  <td data-label="Due">{formatDate(l.dueAt)}</td>
-                  <td data-label="Returned">{l.returnedAt ? formatDate(l.returnedAt) : '-'}</td>
-                  <td data-label="Status"><LoanStatus loan={l} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <Pagination
-            page={history.data.number}
-            size={history.data.size}
-            total={history.data.totalElements}
-            onPage={setPage}
-            onSize={(s) => {
-              setSize(s);
-              setPage(0);
-            }}
-          />
-        </>
-      ) : null}
-    </>
   );
 }

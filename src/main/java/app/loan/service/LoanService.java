@@ -8,9 +8,11 @@ import app.book.entity.Book;
 import app.book.entity.BookCopyStatus;
 import app.book.exception.BookNotFoundException;
 import app.book.repository.BookRepository;
+import app.loan.dto.BorrowerSummaryDTO;
 import app.loan.dto.LoanResponseDTO;
 import app.loan.dto.WeeklyLoanActivityDTO;
 import app.loan.dto.TopTitleDTO;
+import app.loan.entity.FineSettlement;
 import app.loan.entity.Loan;
 import app.loan.entity.LoanStatus;
 import app.loan.exception.LoanConflictException;
@@ -29,8 +31,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
@@ -42,7 +47,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Coordinates checkout, return, lost-copy resolution, and role-scoped history.
+ * Coordinates checkout, return, lost-copy resolution, fines, and role-scoped history.
  */
 @Service
 @RequiredArgsConstructor
@@ -58,6 +63,8 @@ public class LoanService {
     private final BookRepository bookRepository;
     private final LoanMapper loanMapper;
     private final Clock libraryClock;
+    /** Assesses the fine frozen on a loan when it closes and the live fine on overdue loans. */
+    private final FinePolicy finePolicy;
     /** Records loan loss resolutions in the caller's transaction; a required collaborator, never optional. */
     private final AuditService audit;
 
@@ -210,9 +217,9 @@ public class LoanService {
             throw new LoanConflictException("Loan is no longer active", "LOAN_NOT_ACTIVE");
         }
 
-        // Record the actual return time; the entity moves from ACTIVE to RETURNED.
+        // Record the actual return time and freeze the overdue fine; the entity moves from ACTIVE to RETURNED.
         LocalDateTime returnedAt = LocalDateTime.now(libraryClock);
-        loan.markReturned(returnedAt);
+        loan.markReturned(returnedAt, finePolicy.assessReturn(loan, returnedAt));
 
         // Dirty checking persists the state transition when the transaction commits.
         return loanMapper.toResponse(loan, returnedAt);
@@ -258,12 +265,98 @@ public class LoanService {
         Book book = bookRepository.findByIdForUpdate(loan.getBook().getId())
                 .orElseThrow(() -> new BookNotFoundException("Book not found: " + loan.getBook().getId()));
         LocalDateTime lostAt = LocalDateTime.now(libraryClock);
-        loan.markLost(staff, lostAt);
+        // Freeze the overdue fine up to now plus the replacement charge with the loss.
+        loan.markLost(staff, lostAt, finePolicy.assessLoss(loan, lostAt));
         book.markLost();
         audit.record(AuditAction.LOAN_MARKED_LOST, AuditEntityType.LOAN, loanId.toString(), null);
 
         // The lost loan remains in history and is no longer overdue or active.
         return loanMapper.toResponse(loan, lostAt);
+    }
+
+    /**
+     * Records that a closed loan's whole fine was paid or waived, for authorized library staff.
+     *
+     * @param callerUniversityId university ID from the authenticated staff principal
+     * @param loanId loan whose fine is settled
+     * @param settlement whether the borrower paid or staff waived the fine
+     * @return the loan with its settled fine
+     * @throws UserNotFoundException if the authenticated staff account no longer exists
+     * @throws LoanNotFoundException if the loan does not exist
+     * @throws AccessDeniedException if the caller or the loan's borrower is outside the staff scope
+     * @throws LoanConflictException if the loan has no fine to settle or it is already settled
+     */
+    @Transactional
+    public LoanResponseDTO settleFine(String callerUniversityId, Long loanId, FineSettlement settlement) {
+        // Read the staff role from the persisted account so a demoted account loses access at once.
+        User staff = userRepository.findByUniversityId(callerUniversityId)
+                .orElseThrow(() -> new UserNotFoundException("User not found"));
+        if (staff.getUserRole() != UserRole.ADMINISTRATOR && staff.getUserRole() != UserRole.LIBRARIAN) {
+            throw new AccessDeniedException("Only library assistants and librarians may settle fines");
+        }
+
+        // Lock the loan so two staff members cannot both settle the same fine.
+        Loan loan = loanRepository.findByIdForUpdate(loanId)
+                .orElseThrow(() -> new LoanNotFoundException("Loan not found"));
+
+        // Settling uses the same borrower-role scope as resolving a loss.
+        if (!canManageLoanBorrower(staff.getUserRole(), loan.getBorrower().getUserRole())) {
+            throw new AccessDeniedException("You are not allowed to settle this patron's fine");
+        }
+
+        // The entity rejects active loans, zero fines, and repeat settlements.
+        LocalDateTime settledAt = LocalDateTime.now(libraryClock);
+        loan.settleFine(staff, settlement, settledAt);
+        audit.record(AuditAction.LOAN_FINE_SETTLED, AuditEntityType.LOAN, loanId.toString(), null);
+        return loanMapper.toResponse(loan, settledAt);
+    }
+
+    /**
+     * Returns the authenticated borrower's dashboard totals.
+     *
+     * <p>The balance adds the unsettled fines frozen on closed loans to the fines still accruing on overdue active
+     * loans, so it matches the sum of the unsettled fines shown in the borrower's history.</p>
+     *
+     * <p>The totals come from several queries, so they run at REPEATABLE READ: on PostgreSQL every query in the
+     * transaction then reads one snapshot. At the default READ COMMITTED, a return committing between the overdue
+     * query and the frozen-fine sum would count that loan's fine twice, once live and once frozen. A read-only
+     * transaction cannot hit a serialization failure, so this needs no retry.</p>
+     *
+     * @param callerUniversityId university ID from the authenticated principal
+     * @return lifetime, active, and overdue counts and the PHP balance
+     * @throws UserNotFoundException if the authenticated account no longer exists
+     * @throws AccessDeniedException if the caller is not a student or faculty borrower
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public BorrowerSummaryDTO getBorrowerSummary(String callerUniversityId) {
+        // Only borrowers have a borrowing dashboard; the route gate is repeated here from the stored role.
+        User caller = userRepository.findByUniversityId(callerUniversityId)
+                .orElseThrow(() -> new UserNotFoundException("User not found"));
+        if (caller.getUserRole() != UserRole.STUDENT && caller.getUserRole() != UserRole.FACULTY) {
+            throw new AccessDeniedException("Only students and faculty have a borrowing summary");
+        }
+
+        // One clock reading keeps the overdue count and the live fines consistent; the transaction's snapshot keeps
+        // the queries below consistent with each other.
+        LocalDateTime now = LocalDateTime.now(libraryClock);
+        List<Loan> overdueLoans = loanRepository.findByBorrower_UniversityIdAndStatusAndDueAtBefore(
+                callerUniversityId, LoanStatus.ACTIVE, now);
+
+        // Live fines come from the policy; frozen fines are already-assessed stored amounts.
+        BigDecimal liveFines = overdueLoans.stream()
+                .map(loan -> finePolicy.currentFine(loan, now))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal balance = loanRepository.sumUnsettledFrozenFines(callerUniversityId)
+                .add(liveFines)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        return new BorrowerSummaryDTO(
+                loanRepository.countByBorrower_UniversityId(callerUniversityId),
+                loanRepository.countByBorrower_UniversityIdAndStatus(callerUniversityId, LoanStatus.ACTIVE),
+                overdueLoans.size(),
+                balance,
+                FinePolicy.CURRENCY,
+                now);
     }
 
     /**
