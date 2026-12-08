@@ -15,8 +15,6 @@
 
 ## Product Tour
 
-Two journeys through the web UI, captured from a local stack seeded with synthetic demo data. Each frame names its step and what it shows.
-
 ### Patron journey
 
 <p align="center">
@@ -24,8 +22,6 @@ Two journeys through the web UI, captured from a local stack seeded with synthet
 </p>
 
 <p align="center"><sub><b>Sign in</b> → <b>Browse the catalog</b> → <b>Open a copy</b> → <b>Borrow it</b> → <b>Track current loans</b> → <b>Check the balance</b></sub></p>
-
-A student signs in with a [demo account](#demo-accounts), finds a book, and borrows it. The loan is due in 14 days and takes one of three loan slots. My Account then shows the lifetime count and any unpaid fine in pesos.
 
 ### Staff journey
 
@@ -35,10 +31,8 @@ A student signs in with a [demo account](#demo-accounts), finds a book, and borr
 
 <p align="center"><sub><b>Dashboard</b> → <b>Manage loans</b> → <b>Inventory</b> → <b>Accounts</b> → <b>Audit log</b></sub></p>
 
-The librarian starts on the dashboard, filters loans to overdue ones with fines still accruing, then manages copies, accounts, and the audit trail. Library assistants see the same pages, scoped to the accounts they may manage.
-
 <details>
-<summary><b>All screens</b> (click to expand; each image opens at full size)</summary>
+<summary><b>All screens</b></summary>
 <br>
 
 | | |

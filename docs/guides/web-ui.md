@@ -33,26 +33,6 @@ Facts about the API stay in the controllers, OpenAPI, and the [Engineering Refer
 
 STUDENT is a student patron, FACULTY a faculty patron, ADMINISTRATOR a library assistant, and LIBRARIAN the librarian; the UI says "library assistant", never "administrator". Staff cannot borrow or return, by the backend's design, so there is no assistant-driven borrow or return.
 
-### Screens
-
-Each screenshot is 1280 × 800 in the dark theme, taken from a local stack seeded with `scripts/seed-demo.sh` plus synthetic loan history. The README's [Product Tour](../../README.md#product-tour) plays them in order as two labeled GIFs.
-
-| Step | Route | Screenshot |
-| --- | --- | --- |
-| Patron 1 | `/signin` | [Sign in with the demo account panel](../../assets/screens/patron-1-sign-in.png) |
-| Patron 2 | `/catalog` | [Catalog grid](../../assets/screens/patron-2-catalog.png) |
-| Patron 3 | `/catalog/:id` | [Book detail and loan slots](../../assets/screens/patron-3-book-detail.png) |
-| Patron 4 | `/catalog/:id` | [After borrowing](../../assets/screens/patron-4-borrowed.png) |
-| Patron 5 | `/loans` | [My Loans](../../assets/screens/patron-5-my-loans.png) |
-| Patron 6 | `/account` | [My Account: balance and history](../../assets/screens/patron-6-account.png) |
-| Staff 1 | `/dashboard` | [Dashboard](../../assets/screens/staff-1-dashboard.png) |
-| Staff 2 | `/staff/loans` | [Overdue loans with accruing fines](../../assets/screens/staff-2-loans.png) |
-| Staff 3 | `/inventory` | [Inventory](../../assets/screens/staff-3-inventory.png) |
-| Staff 4 | `/accounts` | [Accounts directory](../../assets/screens/staff-4-accounts.png) |
-| Staff 5 | `/audit` | [Audit log](../../assets/screens/staff-5-audit.png) |
-
-When a page changes visibly, retake its screenshot at the same size and theme so the set stays consistent.
-
 On screens narrower than 1024 px the primary navigation collapses behind a Menu button (Escape closes it, and choosing a link closes it). Tables become record cards below 640 px.
 
 ## How it is built
