@@ -13,13 +13,44 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-336791?logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?logo=docker&logoColor=white)
 
-## System Screenshots
+## Product Tour
+
+Two journeys through the web UI, captured from a local stack seeded with synthetic demo data. Each frame names its step and what it shows.
+
+### Patron journey
 
 <p align="center">
-  <img src="assets/system-preview.gif" alt="Animated preview of Libro: sign-in, staff dashboard, catalog, book detail with loan slots, and My Loans" width="800">
+  <img src="assets/tour/patron-journey.gif" alt="Patron journey in six labeled steps: sign in with a demo account, browse the catalog, open a copy, borrow it, track current loans, and check the fine balance" width="860">
 </p>
 
-<p align="center"><sub>Sign-in, staff dashboard, catalog, book detail, and My Loans.</sub></p>
+<p align="center"><sub><b>Sign in</b> → <b>Browse the catalog</b> → <b>Open a copy</b> → <b>Borrow it</b> → <b>Track current loans</b> → <b>Check the balance</b></sub></p>
+
+A student signs in with a [demo account](#demo-accounts), finds a book, and borrows it. The loan is due in 14 days and takes one of three loan slots. My Account then shows the lifetime count and any unpaid fine in pesos.
+
+### Staff journey
+
+<p align="center">
+  <img src="assets/tour/staff-journey.gif" alt="Staff journey in five labeled steps: dashboard, overdue loans with accruing fines, inventory, accounts directory, and audit log" width="860">
+</p>
+
+<p align="center"><sub><b>Dashboard</b> → <b>Manage loans</b> → <b>Inventory</b> → <b>Accounts</b> → <b>Audit log</b></sub></p>
+
+The librarian starts on the dashboard, filters loans to overdue ones with fines still accruing, then manages copies, accounts, and the audit trail. Library assistants see the same pages, scoped to the accounts they may manage.
+
+<details>
+<summary><b>All screens</b> (click to expand; each image opens at full size)</summary>
+<br>
+
+| | |
+| :---: | :---: |
+| [<img src="assets/screens/patron-1-sign-in.png" alt="Sign-in page with the demo account panel" width="400">](assets/screens/patron-1-sign-in.png)<br>**1. Sign in.** Demo accounts fill the form. | [<img src="assets/screens/patron-2-catalog.png" alt="Catalog grid with search, filters, and sort" width="400">](assets/screens/patron-2-catalog.png)<br>**2. Catalog.** Search, filter, and sort copies. |
+| [<img src="assets/screens/patron-3-book-detail.png" alt="Book detail with status, replacement cost, and loan slots" width="400">](assets/screens/patron-3-book-detail.png)<br>**3. Book detail.** Status, cost, and loan slots. | [<img src="assets/screens/patron-4-borrowed.png" alt="Book detail after borrowing, with the due-date confirmation" width="400">](assets/screens/patron-4-borrowed.png)<br>**4. Borrowed.** Due in 14 days. |
+| [<img src="assets/screens/patron-5-my-loans.png" alt="My Loans with three current loans and return buttons" width="400">](assets/screens/patron-5-my-loans.png)<br>**5. My Loans.** Current loans and returns. | [<img src="assets/screens/patron-6-account.png" alt="My Account with lifetime count, peso balance, and borrowing history" width="400">](assets/screens/patron-6-account.png)<br>**6. My Account.** Balance and history. |
+| [<img src="assets/screens/staff-1-dashboard.png" alt="Staff dashboard with KPI tiles and charts" width="400">](assets/screens/staff-1-dashboard.png)<br>**7. Dashboard.** KPIs and charts. | [<img src="assets/screens/staff-2-loans.png" alt="Staff loans filtered to overdue loans with accruing fines" width="400">](assets/screens/staff-2-loans.png)<br>**8. Loans.** Overdue loans and live fines. |
+| [<img src="assets/screens/staff-3-inventory.png" alt="Inventory table with add, edit, and delete actions" width="400">](assets/screens/staff-3-inventory.png)<br>**9. Inventory.** Manage physical copies. | [<img src="assets/screens/staff-4-accounts.png" alt="Accounts directory with role badges" width="400">](assets/screens/staff-4-accounts.png)<br>**10. Accounts.** Role-scoped directory. |
+| [<img src="assets/screens/staff-5-audit.png" alt="Audit log with filters and recent events" width="400">](assets/screens/staff-5-audit.png)<br>**11. Audit log.** Who changed what. | |
+
+</details>
 
 ## Project Overview
 
@@ -27,7 +58,9 @@ Libro is a full-stack library management system for the [Aklan State University 
 
 ## Table of Contents
 
-- [System Screenshots](#system-screenshots)
+- [Product Tour](#product-tour)
+  - [Patron journey](#patron-journey)
+  - [Staff journey](#staff-journey)
 - [Project Overview](#project-overview)
 - [Features](#features)
 - [Architecture](#architecture)
