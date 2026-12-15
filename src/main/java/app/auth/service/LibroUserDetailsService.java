@@ -2,6 +2,7 @@ package app.auth.service;
 
 import app.user.entity.User;
 import app.user.repository.UserRepository;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -17,6 +18,7 @@ public class LibroUserDetailsService implements UserDetailsService{
     }
 
 
+    @NullMarked
     @Override
     public UserDetails loadUserByUsername(String universityId) throws UsernameNotFoundException {
         User user = userRepository.findByUniversityId(universityId).orElseThrow
