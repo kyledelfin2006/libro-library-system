@@ -41,7 +41,7 @@ public class SecurityConfig {
             LibroUserDetailsService userDetailsService,
             PasswordEncoder passwordEncoder) {
 
-        // set provider as DaoAuthenticationProvider
+        // set provider as Dao, then assign userdetailservice
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
 
         // provider sets the password encoder
