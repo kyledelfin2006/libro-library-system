@@ -40,9 +40,16 @@ public class SecurityConfig {
     public AuthenticationManager authenticationManager(
             LibroUserDetailsService userDetailsService,
             PasswordEncoder passwordEncoder) {
+
+        // set provider as DaoAuthenticationProvider
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+
+        // provider sets the password encoder
         provider.setPasswordEncoder(passwordEncoder);
+
+        // return the provider
         return new ProviderManager(provider);
+
     }
 
     /**
