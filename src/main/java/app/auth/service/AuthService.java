@@ -79,6 +79,7 @@ public class AuthService {
         }
 
         Authentication authentication;
+
         try {
             authentication = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(
@@ -88,6 +89,7 @@ public class AuthService {
             recordLogin("failure");
             throw e;
         }
+
         recordLogin("success");
         String role = authenticatedLibroRole(authentication);
         Instant issuedAt = Instant.now();
