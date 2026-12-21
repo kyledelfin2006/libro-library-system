@@ -6,7 +6,7 @@
 #                built from the checked-out source and tagged libro-api:<git commit>.
 #
 # Steps: preflight checks -> back up the database (if it is running) -> start the new image -> wait for health ->
-#        create the demo student -> smoke test -> record the image as live. A failure at or after the start step
+#        create the demo student (only when LIBRO_SEED_DEMO=1) -> smoke test -> record the image as live. A failure at or after the start step
 #        restarts the previously recorded image. Flyway migrations are forward-only, so if the new version applied
 #        a schema change, restore the pre-deploy backup (scripts/restore.sh) rather than relying on the rollback.
 #
@@ -14,6 +14,8 @@
 #   SMOKE_INSECURE=1  skip TLS verification in the smoke test (local rehearsals with Caddy's internal CA only)
 #   LIBRO_ALLOW_DIRTY=1  allow building from a working tree with uncommitted changes (rehearsals only)
 #   LIBRO_ALLOW_UNPINNED=1  allow --image without an @sha256 digest (rehearsals only; releases must be immutable)
+#   LIBRO_SEED_DEMO=1  create the public demo student (published password) after deploy; only for the demo host
+#   LIBRO_ALLOW_WEAK_DB_PASSWORD=1  skip the database credential check (throwaway rehearsals only)
 set -euo pipefail
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -34,6 +36,7 @@ esac
 
 load_env
 require_vars POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD LIBRO_JWT_SECRET_BASE64 LIBRO_DOMAIN LIBRO_DATA_DIR
+reject_weak_db_credentials
 
 # --- Preflight: refuse unsafe configuration before touching the running stack ---------------------------------------
 [ "$LIBRO_DOMAIN" != "localhost" ] || [ "${LIBRO_ALLOW_LOCALHOST:-0}" = "1" ] \
@@ -111,8 +114,13 @@ if ! wait_healthy library-app 240; then
   exit 1
 fi
 
-# The smoke test logs in as the public demo student, so make sure that account exists. Idempotent, no secrets needed.
-"$(dirname "${BASH_SOURCE[0]}")/seed-demo.sh" --patrons-only
+# The public demo student has a published password, so it is created only when this host is deliberately the public
+# demo (LIBRO_SEED_DEMO=1). Without it, smoke.sh skips the login steps unless SMOKE_UNIVERSITY_ID/SMOKE_PASSWORD are set.
+if [ "${LIBRO_SEED_DEMO:-0}" = "1" ]; then
+  "$(dirname "${BASH_SOURCE[0]}")/seed-demo.sh" --patrons-only
+else
+  log "Skipping the demo student (LIBRO_SEED_DEMO is not 1)."
+fi
 
 smoke_url="${LIBRO_SMOKE_URL:-https://$LIBRO_DOMAIN}"
 if ! "$(dirname "${BASH_SOURCE[0]}")/smoke.sh" "$smoke_url"; then
