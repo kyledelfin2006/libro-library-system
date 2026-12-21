@@ -16,17 +16,23 @@
 		-Server
 	}
 
-	# Browser security headers for the single-page UI. The CSP allows only same-origin scripts, styles, fonts and
-	# images (no inline scripts), so a missing hash or third-party host fails loudly instead of loading silently.
-	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-		Referrer-Policy "no-referrer"
-	}
+	# Referrer-Policy applies to every response; the Content-Security-Policy is set per route below because the UI, the
+	# API and Swagger UI need different policies.
+	header Referrer-Policy "no-referrer"
 
 	# API, probes, and (when enabled) API docs go to the application over the private Compose network. Caddy sets
 	# X-Forwarded-For/-Proto, which the app trusts only when SERVER_FORWARD_HEADERS_STRATEGY=native (safe here because
 	# the app port is not published beyond loopback). The Actuator/Prometheus management port is never proxied.
-	@api path /app/* /livez /readyz /v3/api-docs* /swagger-ui*
+	# The application sets its own CSP on API responses (`default-src 'none'`), so Caddy adds none for them.
+	# Swagger UI (served only when LIBRO_API_DOCS_ENABLED=true, i.e. local and demo use) is HTML that applies inline
+	# styles, so it alone is allowed 'unsafe-inline' for styles; its scripts stay same-origin only. `>` applies the
+	# header after the upstream response so it is not overwritten.
+	@docs path /swagger-ui*
+	handle @docs {
+		header >Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		reverse_proxy app:8080
+	}
+	@api path /app/* /livez /readyz /v3/api-docs*
 	handle @api {
 		reverse_proxy app:8080
 	}
@@ -34,6 +40,11 @@
 	# Everything else is the static UI build (ui/dist, mounted at /srv/ui). Unknown paths fall back to index.html so
 	# client-side routes such as /catalog survive a reload; hashed assets are cached, index.html is not.
 	handle {
+		# Browser security policy for the single-page UI: only same-origin scripts, styles, fonts and images. No inline
+		# scripts and no inline styles ('unsafe-inline' is not allowed), so a missing hash or third-party host fails
+		# loudly instead of loading silently. React applies its `style` props through the CSSOM, which CSP does not
+		# block; only a literal style="" attribute or <style> tag in served HTML would, and the build emits neither.
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 		root * /srv/ui
 		@assets path /assets/* /brand/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
