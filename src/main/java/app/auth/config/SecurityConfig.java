@@ -110,6 +110,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .headers(SecurityConfig::configureResponseHeaders)
                 .authorizeHttpRequests(auth -> {
                     // A browser cannot attach a Bearer header to a page load, so the docs are either fully public
                     // (flag on) or not served at all (flag off, springdoc disabled and no permit rule).
@@ -180,6 +181,39 @@ public class SecurityConfig {
                         .accessDeniedHandler(new JsonSecurityErrorHandler())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)));
         return http.build();
+    }
+
+    /**
+     * Adds baseline browser-hardening headers to every API response, so they do not depend on the reverse proxy.
+     * <p>
+     * Spring already sends {@code X-Content-Type-Options: nosniff} and cache-control defaults. This adds a CSP that
+     * forbids loading or framing anything from an API response (it only ever returns JSON), a no-referrer policy, and
+     * a Permissions-Policy that disables powerful browser features. HSTS stays with the TLS proxy, which owns the
+     * certificate. The CSP skips the Swagger UI pages only, because they are HTML that needs their own scripts and
+     * styles; those routes exist only when the API docs are enabled (local and demo use).
+     * </p>
+     *
+     * @param headers the header configuration to extend
+     */
+    private static void configureResponseHeaders(
+            org.springframework.security.config.annotation.web.configurers.HeadersConfigurer<HttpSecurity> headers) {
+        // A JSON response never needs to run script, load resources, or be embedded in a frame.
+        org.springframework.security.web.util.matcher.RequestMatcher swaggerPages =
+                new org.springframework.security.web.util.matcher.OrRequestMatcher(
+                        org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+                                .withDefaults().matcher("/swagger-ui.html"),
+                        org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+                                .withDefaults().matcher("/swagger-ui/**"));
+        headers.addHeaderWriter(new org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter(
+                new org.springframework.security.web.util.matcher.NegatedRequestMatcher(swaggerPages),
+                new org.springframework.security.web.header.writers.ContentSecurityPolicyHeaderWriter(
+                        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")));
+        // Never leak the API URL to another site through the Referer header.
+        headers.referrerPolicy(referrer -> referrer
+                .policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER));
+        // The API needs none of these browser capabilities, so deny them outright.
+        headers.permissionsPolicyHeader(permissions -> permissions
+                .policy("camera=(), microphone=(), geolocation=(), payment=(), usb=()"));
     }
 
     /**
