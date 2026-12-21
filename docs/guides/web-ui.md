@@ -71,7 +71,7 @@ ui/src/
 - **Release history.** `npm run build:history` writes `public/release-history.json` from GitHub Releases and successful CD runs during the CD build. The page says when it was generated. In local development, or if GitHub cannot be reached, it shows an empty state.
 - **Metrics.** The optional `metrics` Compose profile runs Prometheus and Grafana against the API's private management port (see the README's Docker section). Set `VITE_METRICS_URL` when building to show a dashboard link on the Version page.
 - **Demo accounts.** Build with `VITE_DEMO_ACCOUNTS=true` (for example in a gitignored `ui/.env.development.local`) to show "or try a demo account" under the sign-in form. Picking Student or Faculty fills the form with that public demo patron from `ui/src/lib/demoAccounts.ts`; the user still presses Sign in. Only the patron accounts in [Demo Accounts](demo-accounts.md) are listed, never staff. The panel is off in every build that does not set the variable.
-- **CSP.** `style-src` allows `'unsafe-inline'` because React sets inline styles on covers and charts. Scripts are same-origin only.
+- **CSP.** Scripts, styles, fonts and images are same-origin only; `'unsafe-inline'` is not allowed. React `style` props on covers, charts and skeletons are applied through the CSSOM, which CSP does not block, so they keep working. Do not add a literal `style=""` attribute or `<style>` tag to served HTML, and do not set styles with `setAttribute('style', …)`; both are blocked. Only the Swagger UI path has a looser style policy (see `infra/caddy/Caddyfile`).
 
 ## Open items
 

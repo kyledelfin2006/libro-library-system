@@ -390,7 +390,7 @@ Production always layers this file on top of the base file (`scripts/common.sh` 
 [`infra/caddy/Caddyfile`](infra/caddy/Caddyfile) serves `{$LIBRO_DOMAIN}`. For a real domain Caddy obtains and renews a Let's Encrypt certificate (ports 80 and 443 must be reachable); `localhost` uses Caddy's internal CA.
 
 - **Compression and headers.** `zstd`/`gzip`; `Strict-Transport-Security` (one year, include subdomains); `X-Content-Type-Options: nosniff`; the `Server` header is removed; `Referrer-Policy: no-referrer`.
-- **Content-Security-Policy.** `default-src 'self'` with same-origin scripts, fonts, images (plus `data:`), and connections; styles allow `'unsafe-inline'`; `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`. No inline scripts, so a missing hash or third-party host fails loudly.
+- **Content-Security-Policy.** `default-src 'self'` with same-origin scripts, fonts, images (plus `data:`), and connections; styles are same-origin only too (no `'unsafe-inline'`); `object-src 'none'`, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`. No inline scripts or styles, so a missing hash or third-party host fails loudly. Only the optional Swagger UI path (`/swagger-ui`, served when API docs are enabled) may use inline styles; API responses carry their own `default-src 'none'`.
 - **API routing.** Paths `/app/*`, `/livez`, `/readyz`, `/v3/api-docs*`, and `/swagger-ui*` go to `app:8080`. The Actuator and Prometheus management port is never proxied.
 - **Static UI.** Everything else is served from `/srv/ui` (the mounted `ui/dist`). Unknown paths fall back to `index.html` so client-side routes such as `/catalog` survive a reload. `/assets/*` and `/brand/*` are cached for a year as immutable; `index.html` is `no-cache`.
 
