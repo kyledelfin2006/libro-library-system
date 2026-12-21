@@ -312,6 +312,22 @@ class SecurityFlowMvcTest {
                 () -> new CorsProperties("https://*.example.edu"));
     }
 
+    /** Even a rejected request carries the baseline browser-hardening headers, independent of any reverse proxy. */
+    @Test
+    void apiResponsesCarryBaselineSecurityHeaders() throws Exception {
+        mockMvc.perform(get("/app/books/1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("X-Content-Type-Options", "nosniff"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Security-Policy",
+                                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Referrer-Policy", "no-referrer"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"));
+    }
+
     /** Exercises credential authentication, token issuance, and real Bearer validation end to end. */
     @Test
     void validLoginIssuesTokenThatAuthenticatesProtectedRoute() throws Exception {

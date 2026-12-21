@@ -27,8 +27,9 @@ services:
     environment:
       # `${VAR}` is substituted from .env when Compose reads this file.
       POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # `:?` stops Compose with this message instead of creating a database with an empty or default credential.
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (openssl rand -base64 24)}
     ports:
       # Loopback only: tools on this computer can connect on localhost:5432, other hosts on the network cannot.
       # The app reaches the database over Compose's private network as `db:5432`.

@@ -35,7 +35,8 @@ chmod 600 .env
 
 | Variable | Value |
 | --- | --- |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Your own database name, role, and a long random password |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Your own database name, role, and a random password of at least 16 characters (`openssl rand -base64 24`). `deploy.sh` rejects placeholders such as `change_me`/`change_role` and well-known role names (`LIBRO_ALLOW_WEAK_DB_PASSWORD=1` bypasses it for throwaway rehearsals) |
+| `LIBRO_SEED_DEMO` | Set to `1` only on the public demo host: `deploy.sh` then creates the demo student (published password) and `smoke.sh` logs in as it. Unset on a real deployment, the login steps of the smoke test are skipped unless `SMOKE_UNIVERSITY_ID` and `SMOKE_PASSWORD` are supplied |
 | `LIBRO_JWT_SECRET_BASE64` | `openssl rand -base64 32` |
 | `LIBRO_ADMIN_PASSWORD_HASH` | BCrypt hash of a **strong, unique** password for the seeded `0000-0001` account (see below) |
 | `LIBRO_BOOTSTRAP_LIBRARIAN_*` | All five values, with a BCrypt hash of a strong, unique librarian password |
@@ -57,7 +58,7 @@ Choose unique staff passwords for the deployment; see [Demo Accounts](../guides/
 scripts/deploy.sh
 ```
 
-The script runs preflight checks, builds the image on the VM, starts the stack, waits for health, creates the demo student, and runs the smoke test. Then load the rest of the demo data (it prompts for the librarian password and never stores it):
+The script runs preflight checks, builds the image on the VM, starts the stack, waits for health, creates the demo student (only when `LIBRO_SEED_DEMO=1`), and runs the smoke test. Then load the rest of the demo data (it prompts for the librarian password and never stores it):
 
 ```bash
 scripts/seed-demo.sh
@@ -141,4 +142,4 @@ Have the librarian log in with the temporary password and change it through `PUT
 | `db` restarts with a permissions error | `/mnt/libro/postgres` must be owned by UID 70 |
 | Caddy cannot get a certificate | DNS must point at the VM and ports 80/443 must be reachable (provider firewall and host firewall) |
 | Rate limits hit every visitor | Confirm the app sees real client addresses; the override sets `native` forwarded headers and the app port must stay on loopback |
-| Smoke test fails at login | Run `scripts/seed-demo.sh --patrons-only`, then check `docker compose logs app` |
+| Smoke test fails at login | On the demo host, set `LIBRO_SEED_DEMO=1` or run `scripts/seed-demo.sh --patrons-only`; elsewhere pass `SMOKE_UNIVERSITY_ID` and `SMOKE_PASSWORD`. Then check `docker compose logs app` |

@@ -31,6 +31,23 @@ require_vars() {
   done
 }
 
+# Refuse a database credential that is a template placeholder or too weak to be a real secret. The values below are
+# the ones .env.example used to ship, so a copied-but-unedited file cannot reach production. Rehearsals on a throwaway
+# host may bypass it with LIBRO_ALLOW_WEAK_DB_PASSWORD=1.
+reject_weak_db_credentials() {
+  [ "${LIBRO_ALLOW_WEAK_DB_PASSWORD:-0}" = "1" ] && return 0
+  case "${POSTGRES_PASSWORD:-}" in
+    change_me|changeme|password|postgres|admin|secret)
+      die "POSTGRES_PASSWORD is a placeholder; set a random value (openssl rand -base64 24) in $ENV_FILE" ;;
+  esac
+  [ "${#POSTGRES_PASSWORD}" -ge 16 ] \
+    || die "POSTGRES_PASSWORD must be at least 16 characters (openssl rand -base64 24) in $ENV_FILE"
+  case "${POSTGRES_USER:-}" in
+    change_role|postgres|admin|root)
+      die "POSTGRES_USER is a placeholder or a well-known superuser name; choose an application-specific role in $ENV_FILE" ;;
+  esac
+}
+
 # Directory that remembers which image is live and which was live before it (used for rollback).
 state_dir() { printf '%s\n' "${LIBRO_STATE_DIR:-${LIBRO_DATA_DIR:?LIBRO_DATA_DIR is not set}/state}"; }
 
