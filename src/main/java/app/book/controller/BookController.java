@@ -133,7 +133,7 @@ public class BookController {
     @ErrorApiResponse(responseCode = "403", description = "Only library assistants and the librarian may update books")
     public ResponseEntity<ApiResponse<BookResponseDTO>> patchBook(
             @PathVariable Long id,
-            @RequestBody BookPatchRequestDTO updates) {
+            @Valid @RequestBody BookPatchRequestDTO updates) {
         return ResponseEntity.ok(new ApiResponse<>(true, "Book updated successfully",
                 service.patchBook(id, updates)));
     }

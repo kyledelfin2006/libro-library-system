@@ -1,5 +1,6 @@
 package app.user.dto;
 
+import app.global.validation.PlainText;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -17,10 +18,12 @@ public class UserPatchRequestDTO {
 
     @Size(max = 50, message = "First name must not exceed 50 characters.")
     @Schema(description = "Optional replacement name; trimmed before storage.", example = "Alex")
+    @PlainText
     private String firstName;
 
     @Size(max = 50, message = "Last name must not exceed 50 characters.")
     @Schema(description = "Optional replacement name; trimmed before storage.", example = "Rivera")
+    @PlainText
     private String lastName;
 
 

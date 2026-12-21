@@ -20,20 +20,30 @@ async function github(path) {
   return response.json();
 }
 
+/** Keeps only https GitHub links so a bad value in the API response can never reach an href in the built UI. */
+function githubUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && (url.hostname === 'github.com' || url.hostname.endsWith('.github.com')) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 const history = { generatedAt: new Date().toISOString(), releases: [], publishedImages: [] };
 
 if (repo && token) {
   try {
     const releases = await github('releases?per_page=20');
     history.releases = releases.filter((r) => !r.draft).map((r) => ({
-      name: r.name || r.tag_name, tag: r.tag_name, publishedAt: r.published_at, url: r.html_url, prerelease: !!r.prerelease,
+      name: r.name || r.tag_name, tag: r.tag_name, publishedAt: r.published_at, url: githubUrl(r.html_url), prerelease: !!r.prerelease,
     }));
     // Pull-request dry runs never publish, so only runs started by CI on main or by hand count.
     const runs = await github('actions/workflows/cd.yml/runs?status=success&per_page=30');
     history.publishedImages = runs.workflow_runs
       .filter((run) => run.event === 'workflow_run' || run.event === 'workflow_dispatch')
       .slice(0, 20)
-      .map((run) => ({ commit: run.head_sha, completedAt: run.updated_at, url: run.html_url, run: run.run_number }));
+      .map((run) => ({ commit: run.head_sha, completedAt: run.updated_at, url: githubUrl(run.html_url), run: run.run_number }));
   } catch (error) {
     console.warn(`Release history left empty: ${error.message}`);
   }

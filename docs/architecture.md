@@ -199,6 +199,7 @@ These rules are applied the same way in every feature package; the project uses 
 | Entities never leave a transaction | Mapping runs inside the service (open-in-view is off), so no `Book`, `User`, or `Loan` reaches a controller |
 | Authorization in two layers | `SecurityConfig` gates routes by role; services check ownership and target role after loading the record (`UserAccessPolicy`, `LoanService`) |
 | One error shape, few handlers | `ResourceNotFoundException` subclasses become 404, `InvalidRequestException` subclasses become 400, anything unexpected becomes a generic 500; all use `ErrorResponse` with the request ID |
+| Plain text in, encoded on output | The API stores text as written and rejects `<`, `>` and control characters in free-text fields with `@PlainText` (`app.global.validation`); the React UI renders values as text and never uses `dangerouslySetInnerHTML` (lint-enforced); links built from generated data pass through `safeExternalUrl`. Any new client that renders stored text as HTML must encode it or sanitize it first |
 | Schema owned by Flyway | Forward-only migrations; Hibernate only validates (`ddl-auto=validate`) |
 
 ## Feature Details

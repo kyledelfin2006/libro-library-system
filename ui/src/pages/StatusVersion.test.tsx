@@ -172,3 +172,22 @@ function infoRoutesFor() {
     '/v3/api-docs': () => fail(404),
   };
 }
+
+describe('release history links', () => {
+  it('links only https GitHub URLs and shows anything else as plain text', async () => {
+    routeFetch({
+      '/release-history.json': () => new Response(JSON.stringify({
+        generatedAt: '2026-11-13T02:00:00Z',
+        releases: [
+          { name: 'Good', tag: 'v1', publishedAt: '2026-11-13T02:00:00Z', url: 'https://github.com/o/r/releases/tag/v1', prerelease: false },
+          { name: 'Evil', tag: 'v2', publishedAt: '2026-11-13T02:00:00Z', url: 'javascript:alert(1)', prerelease: false },
+        ],
+        publishedImages: [],
+      })),
+    });
+    renderAt('/releases', staffUser);
+    expect(await screen.findByRole('link', { name: /Good/ })).toHaveAttribute('href', 'https://github.com/o/r/releases/tag/v1');
+    expect(screen.getByText('Evil')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Evil/ })).toBeNull();
+  });
+});

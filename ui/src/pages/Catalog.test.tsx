@@ -21,6 +21,15 @@ function catalogRoutes(extra: Parameters<typeof routeFetch>[0] = {}) {
 }
 
 describe('catalog', () => {
+  it('renders markup in a stored title as inert text, never as HTML', async () => {
+    const payload = '<img src=x onerror="window.__xss = true">';
+    catalogRoutes({ '/app/books/query': () => ok(pageOf([book({ id: 9, title: payload })])) });
+    renderAt('/catalog');
+    expect(await screen.findByText(payload)).toBeInTheDocument();
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+    expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined();
+  });
+
   it('shows result count and book cards with real text and availability', async () => {
     catalogRoutes();
     renderAt('/catalog');
