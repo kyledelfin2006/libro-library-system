@@ -185,7 +185,7 @@ public class UserController {
     public ResponseEntity<ApiResponse<UserResponseDTO>> updateUser(
             @Parameter(description = "University identifier in ####-#### format.", example = "2025-4321")
             @PathVariable String universityId,
-            @RequestBody UserPatchRequestDTO request,
+            @Valid @RequestBody UserPatchRequestDTO request,
             Authentication authentication) {
         // Forward the caller context so the service can enforce account ownership.
         return ResponseEntity.ok(new ApiResponse<>(true, "User updated successfully",

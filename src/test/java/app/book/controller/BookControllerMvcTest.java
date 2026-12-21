@@ -148,6 +148,36 @@ class BookControllerMvcTest {
     }
 
     @Test
+    void addBook_withMarkupInTitle_isRejectedBeforeTheService() throws Exception {
+        String request = "{\"title\":\"<img src=x onerror=alert(1)>\",\"author\":\"George Orwell\",\"genre\":\"Dystopian\",\"replacementCost\":19.99}";
+
+        mockMvc.perform(post("/app/books/add").contentType(APPLICATION_JSON).content(request))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details", containsString("plain text")));
+
+        verify(service, never()).addBook(any());
+    }
+
+    @Test
+    void patchBook_withMarkupInDescription_isRejectedBeforeTheService() throws Exception {
+        mockMvc.perform(patch("/app/books/1").contentType(APPLICATION_JSON)
+                        .content("{\"description\":\"<script>alert(1)</script>\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details", containsString("plain text")));
+
+        verify(service, never()).patchBook(any(), any());
+    }
+
+    @Test
+    void addBook_allowsLineBreaksInDescription() throws Exception {
+        when(service.addBook(any())).thenReturn(response(1L));
+        String request = "{\"title\":\"1984\",\"author\":\"George Orwell\",\"genre\":\"Dystopian\",\"description\":\"Line one\\nLine two\",\"replacementCost\":19.99}";
+
+        mockMvc.perform(post("/app/books/add").contentType(APPLICATION_JSON).content(request))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void getBook_returnsDtoWithoutEntityOnlyFields() throws Exception {
         when(service.findBookById(1L)).thenReturn(response(1L));
 

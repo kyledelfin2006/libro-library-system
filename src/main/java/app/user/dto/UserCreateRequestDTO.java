@@ -1,5 +1,6 @@
 package app.user.dto;
 
+import app.global.validation.PlainText;
 import app.user.entity.enums.UserCourse;
 import app.user.entity.enums.UserITMajor;
 import app.user.entity.enums.UserRole;
@@ -38,15 +39,18 @@ public class UserCreateRequestDTO {
     @NotBlank(message = "First name is required")
     @Size(max = 50)
     @Schema(example = "Alex")
+    @PlainText
     private String firstName;
 
     @NotBlank(message = "Last name is required")
     @Size(max = 50)
     @Schema(example = "Rivera")
+    @PlainText
     private String lastName;
 
     @Size(max = 1, message = "Middle initial must be one character")
     @Schema(description = "Optional middle initial.", example = "M")
+    @PlainText
     private String middleInitial;
 
     @NotBlank(message = "Email is required")

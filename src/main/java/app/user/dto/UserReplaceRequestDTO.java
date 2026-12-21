@@ -1,5 +1,6 @@
 package app.user.dto;
 
+import app.global.validation.PlainText;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -20,15 +21,18 @@ public class UserReplaceRequestDTO {
     @NotBlank(message = "First name is required")
     @Size(max = 50, message = "First name must not exceed 50 characters")
     @Schema(example = "Alex")
+    @PlainText
     private String firstName;
 
     @NotBlank(message = "Last name is required")
     @Size(max = 50, message = "Last name must not exceed 50 characters")
     @Schema(example = "Rivera")
+    @PlainText
     private String lastName;
 
     @Size(max = 1, message = "Middle initial must be one character")
     @Schema(description = "Optional middle initial; blank input is stored as absent.", example = "M")
+    @PlainText
     private String middleInitial;
 
     @NotBlank(message = "Email is required")
