@@ -36,7 +36,7 @@ public class JsonSecurityErrorHandler implements AuthenticationEntryPoint, Acces
                          AuthenticationException authException) throws IOException {
         // RFC 6750 requires the Bearer challenge so clients know which scheme to use.
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-        write(response, HttpStatus.UNAUTHORIZED, "Unauthorized", "Authentication is required or the token is invalid");
+        write(response, HttpStatus.UNAUTHORIZED, "Unauthorized", "Authentication is required or the token is invalid", null);
     }
 
     /**
@@ -50,22 +50,30 @@ public class JsonSecurityErrorHandler implements AuthenticationEntryPoint, Acces
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException {
-        write(response, HttpStatus.FORBIDDEN, "Forbidden", "You are not allowed to access this resource");
+        write(response, HttpStatus.FORBIDDEN, "Forbidden", "You are not allowed to access this resource", null);
     }
 
     /**
-     * Writes a body with the same fields as {@code ErrorResponse}.
-     * A fixed string is used because the message values are constants and need no JSON escaping.
+     * Writes the standard JSON error body, with the same fields as {@code ErrorResponse}, for filter-chain failures.
+     *
+     * @param response the response to write
+     * @param status the HTTP status
+     * @param error the short error title
+     * @param details the client-safe description
+     * @param code an optional stable upper-snake-case business code, or {@code null}
+     * @throws IOException if the body cannot be written
      */
-    private void write(HttpServletResponse response, HttpStatus status, String error, String details)
+    static void write(HttpServletResponse response, HttpStatus status, String error, String details, String code)
             throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        // Every value below is a fixed server string or a RequestIdFilter-validated [A-Za-z0-9-] ID, so no escaping
+        // is needed.
+        String codeField = code == null ? "" : ",\"code\":\"%s\"".formatted(code);
         response.getWriter().write(
-                "{\"error\":\"%s\",\"details\":\"%s\",\"timestamp\":%d,\"statusCode\":%d,\"fieldErrors\":{},\"requestId\":\"%s\"}"
-                        .formatted(error, details, System.currentTimeMillis(), status.value(),
-                                // RequestIdFilter guarantees a safe [A-Za-z0-9-] value, so no JSON escaping is needed.
+                "{\"error\":\"%s\",\"details\":\"%s\",\"timestamp\":%d,\"statusCode\":%d,\"fieldErrors\":{}%s,\"requestId\":\"%s\"}"
+                        .formatted(error, details, System.currentTimeMillis(), status.value(), codeField,
                                 java.util.Objects.toString(org.slf4j.MDC.get("requestId"), "")));
     }
 }

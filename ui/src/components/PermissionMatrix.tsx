@@ -1,5 +1,5 @@
 import type { UserRole } from '../api/types';
-import { ROLE_LABEL, permissionMatrix } from '../auth/permissions';
+import { ROLE_LABEL, permissionMatrix, resetsRole } from '../auth/permissions';
 
 /** "Who can do what" help table, generated from permissions.ts so it cannot drift from the rules the UI enforces. */
 export function PermissionMatrix() {
@@ -22,7 +22,7 @@ export function PermissionMatrix() {
             {targets.map((t) => (
               <td key={t}>
                 {r.manages.includes(t)
-                  ? <><span aria-hidden="true">✓</span> View, edit, reset, delete</>
+                  ? <><span aria-hidden="true">✓</span> {resetsRole(r.caller, t) ? 'View, edit, reset, delete' : 'View, edit, delete'}</>
                   : <><span aria-hidden="true">–</span> <span className="visually-hidden">No access</span></>}
               </td>
             ))}
@@ -36,7 +36,7 @@ export function PermissionMatrix() {
       </tbody>
       <tfoot>
         <tr>
-          <td colSpan={6}>Nobody can manage a librarian account, and nobody can reset or delete their own account here.</td>
+          <td colSpan={6}>Nobody can manage a librarian account, only the librarian resets faculty passwords, and nobody can reset or delete their own account here.</td>
         </tr>
       </tfoot>
     </table>

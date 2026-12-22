@@ -11,9 +11,9 @@ import { useToast } from '../components/Toast';
 import { describeError, useFocusFirstInvalid } from '../lib/forms';
 import { isPasswordValid } from '../lib/password';
 
-/** Forced password change after a staff reset. The server does not block other routes, so RequireAuth enforces it. */
+/** Forced password change after a staff reset. The server blocks every other route until the owner changes it. */
 export function ChangePassword() {
-  const { user, refreshUser } = useAuth();
+  const { user, signIn } = useAuth();
   const navigate = useNavigate();
   const { notify } = useToast();
   const form = useRef<HTMLFormElement>(null);
@@ -41,7 +41,8 @@ export function ChangePassword() {
     setSubmitting(true);
     try {
       await changePassword(user.universityId, current, next);
-      await refreshUser(); // success clears mustChangePassword on the server
+      // A password change revokes every earlier token, so sign in again with the new password for a fresh one.
+      await signIn(user.universityId, next);
       notify('Password changed.');
       navigate(homePath(user.userRole), { replace: true });
     } catch (err) {

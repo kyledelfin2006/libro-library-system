@@ -114,7 +114,7 @@ function Profile() {
 }
 
 function Security() {
-  const { user, refreshUser } = useAuth();
+  const { user, signIn } = useAuth();
   const { notify } = useToast();
   const form = useRef<HTMLFormElement>(null);
   const [current, setCurrent] = useState('');
@@ -141,7 +141,8 @@ function Security() {
     setSaving(true);
     try {
       await changePassword(user.universityId, current, next);
-      await refreshUser();
+      // A password change revokes every earlier token, so sign in again with the new password for a fresh one.
+      await signIn(user.universityId, next);
       setCurrent('');
       setNext('');
       notify('Password changed.');

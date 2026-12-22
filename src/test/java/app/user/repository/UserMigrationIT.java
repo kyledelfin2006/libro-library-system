@@ -57,6 +57,10 @@ class UserMigrationIT {
                     "SELECT must_change_password FROM " + schema + ".users WHERE university_id = '2025-4321'",
                     Boolean.class)));
 
+            // Bring the upgraded schema to the latest version, as startup would, so Hibernate validates the current
+            // mapping (including columns added after V6) against data that came through the V6 upgrade.
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+                    .placeholders(placeholders).load().migrate();
             // Hibernate validate checks the new JPA field against the upgraded database column.
             var registry = new StandardServiceRegistryBuilder()
                     .applySetting("hibernate.connection.datasource", dataSource)

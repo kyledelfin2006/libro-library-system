@@ -62,7 +62,8 @@ describe('account management policy', () => {
         expect(canManage(caller, target), `${caller} -> ${target}`).toBe(manages[caller].includes(target));
         const t = { universityId: '2025-0002', userRole: target };
         expect(canEdit(caller, '2020-0001', t)).toBe(manages[caller].includes(target));
-        expect(canReset(caller, '2020-0001', t)).toBe(manages[caller].includes(target));
+        const resets = manages[caller].includes(target) && (target !== 'FACULTY' || caller === 'LIBRARIAN');
+        expect(canReset(caller, '2020-0001', t), `reset ${caller} -> ${target}`).toBe(resets);
         expect(canDelete(caller, '2020-0001', t)).toBe(manages[caller].includes(target));
       }
     }

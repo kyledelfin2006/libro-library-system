@@ -409,6 +409,8 @@ public class UserService {
         // Replace only the stored hash; raw password values never reach the entity.
         user.setPasswordHash(encodedPasswordHash);
         user.setMustChangePassword(false);
+        // Revoke every token issued before this change, including the one that made this request.
+        user.setPasswordChangedAt(java.time.Instant.now());
         audit.record(AuditAction.PASSWORD_CHANGED, AuditEntityType.USER, user.getUniversityId(), user.getUserRole());
     }
 
@@ -432,6 +434,8 @@ public class UserService {
         }
         user.setPasswordHash(passwordEncoder.encode(request.temporaryPassword()));
         user.setMustChangePassword(true);
+        // End any session the owner (or someone holding their old password) still has open.
+        user.setPasswordChangedAt(java.time.Instant.now());
         audit.record(AuditAction.PASSWORD_RESET, AuditEntityType.USER, user.getUniversityId(), user.getUserRole());
         // Count successful resets without account identifiers or password data in metric labels.
         meterRegistry.counter("libro.auth.password_resets").increment();
