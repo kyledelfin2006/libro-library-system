@@ -3,6 +3,7 @@ package app.auth.service;
 import app.auth.config.JwtProperties;
 import app.auth.dto.LoginRequestDTO;
 import app.auth.dto.TokenResponseDTO;
+import app.auth.exception.LoginThrottledException;
 import app.user.entity.enums.UserRole;
 import app.user.validation.PasswordPolicy;
 import app.user.repository.UserRepository;
@@ -35,6 +36,7 @@ public class AuthService {
     private final JwtProperties jwtProperties;
     private final MeterRegistry meterRegistry;
     private final UserRepository userRepository;
+    private final LoginThrottleService loginThrottle;
 
     /**
      * Creates the login service.
@@ -44,17 +46,20 @@ public class AuthService {
      * @param jwtProperties trusted issuer, audience, and token lifetime
      * @param meterRegistry metrics registry for login outcome counters; a throwaway registry is used in slices without one
      * @param userRepository reads the stored recovery flag after credentials are authenticated
+     * @param loginThrottle per-account failure counter that blocks distributed password guessing
      */
     public AuthService(AuthenticationManager authenticationManager,
                        JwtEncoder jwtEncoder,
                        JwtProperties jwtProperties,
                        ObjectProvider<MeterRegistry> meterRegistry,
-                       UserRepository userRepository) {
+                       UserRepository userRepository,
+                       LoginThrottleService loginThrottle) {
         this.authenticationManager = authenticationManager;
         this.jwtEncoder = jwtEncoder;
         this.jwtProperties = jwtProperties;
         this.meterRegistry = meterRegistry.getIfAvailable(SimpleMeterRegistry::new);
         this.userRepository = userRepository;
+        this.loginThrottle = loginThrottle;
     }
 
     /**
@@ -72,9 +77,20 @@ public class AuthService {
      * @return a Bearer token with a lifetime no longer than the configured 15-minute maximum
      */
     public TokenResponseDTO login(LoginRequestDTO request) {
+        String universityId = request.getUniversityId();
+
+        // Refuse a blocked ID before any password work, the same way whether or not the account exists.
+        try {
+            loginThrottle.requireNotBlocked(universityId);
+        } catch (LoginThrottledException e) {
+            recordLogin("throttled");
+            throw e;
+        }
+
         // BCrypt has a 72-byte input boundary; reject multibyte overlength input before password work.
         if (!PasswordPolicy.isWithinBcryptByteLimit(request.getPassword())) {
             recordLogin("failure");
+            loginThrottle.recordFailure(universityId);
             throw new BadCredentialsException("University ID or password is incorrect");
         }
 
@@ -82,14 +98,17 @@ public class AuthService {
 
         try {
             authentication = authenticationManager.authenticate(
-                    UsernamePasswordAuthenticationToken.unauthenticated(
-                            request.getUniversityId(), request.getPassword()));
+                    UsernamePasswordAuthenticationToken.unauthenticated(universityId, request.getPassword()));
         } catch (AuthenticationException e) {
-            // Count rejected credentials so a password-guessing burst is visible to alerting, then rethrow unchanged.
+            // Count rejected credentials so a password-guessing burst is visible to alerting, count the failure
+            // against this ID (which may start a block), then rethrow unchanged.
             recordLogin("failure");
+            loginThrottle.recordFailure(universityId);
             throw e;
         }
 
+        // A correct password ends the failure streak for this ID.
+        loginThrottle.recordSuccess(authentication.getName());
         recordLogin("success");
         String role = authenticatedLibroRole(authentication);
         Instant issuedAt = Instant.now();

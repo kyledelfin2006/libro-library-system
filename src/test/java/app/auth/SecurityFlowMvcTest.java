@@ -124,6 +124,9 @@ class SecurityFlowMvcTest {
     @Autowired
     private JwtProperties jwtProperties;
 
+    @Autowired
+    private app.auth.service.LoginThrottleService loginThrottle;
+
     private String passwordHash;
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -141,6 +144,11 @@ class SecurityFlowMvcTest {
         @Bean
         BookService bookService() {
             return mock(BookService.class);
+        }
+
+        @Bean
+        app.auth.service.LoginThrottleService loginThrottleService() {
+            return mock(app.auth.service.LoginThrottleService.class);
         }
     }
 
@@ -168,7 +176,7 @@ class SecurityFlowMvcTest {
 
     @BeforeEach
     void resetMocks() {
-        reset(userRepository, userService, bookService);
+        reset(userRepository, userService, bookService, loginThrottle);
     }
 
     /** Confirms signup remains public and the user service, not the body, selects the account role. */
@@ -409,7 +417,27 @@ class SecurityFlowMvcTest {
         assertEquals((String) JsonPath.read(wrongPassword, "$.error"), (String) JsonPath.read(unknownId, "$.error"));
         assertEquals((String) JsonPath.read(wrongPassword, "$.details"), (String) JsonPath.read(unknownId, "$.details"));
         assertEquals("University ID or password is incorrect", JsonPath.read(wrongPassword, "$.details"));
+        // Both failures count against the submitted ID, whether or not it exists.
+        verify(loginThrottle).recordFailure("2025-4321");
+        verify(loginThrottle).recordFailure("2025-1111");
         verifyNoInteractions(bookService);
+    }
+
+    /** A blocked ID is refused with 429 and Retry-After before any account lookup or password check. */
+    @Test
+    void blockedIdIsRefusedBeforePasswordCheck() throws Exception {
+        org.mockito.Mockito.doThrow(new app.auth.exception.LoginThrottledException(120))
+                .when(loginThrottle).requireNotBlocked("2025-4321");
+
+        mockMvc.perform(post("/app/auth/login")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"universityId\":\"2025-4321\",\"password\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Retry-After", "120"))
+                .andExpect(jsonPath("$.code").value("LOGIN_THROTTLED"));
+
+        verifyNoInteractions(userRepository);
     }
 
     /** Confirms bean validation rejects malformed credentials before account lookup. */
@@ -438,6 +466,7 @@ class SecurityFlowMvcTest {
                 .andExpect(jsonPath("$.details").value("University ID or password is incorrect"));
 
         verifyNoInteractions(userRepository);
+        verify(loginThrottle).recordFailure("2025-4321");
     }
 
     /** Confirms Basic credentials cannot authenticate after the Bearer-only cutover. */

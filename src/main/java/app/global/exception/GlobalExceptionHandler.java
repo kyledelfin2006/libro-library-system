@@ -59,6 +59,23 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Refuses a sign-in for a university ID with too many recent failures. The same 429 is returned whether or not the
+     * ID belongs to an account, and {@code Retry-After} tells the client when to try again.
+     *
+     * @param ex the throttle decision with the seconds left
+     * @return 429 with the standard error body and code {@code LOGIN_THROTTLED}
+     */
+    @ExceptionHandler(app.auth.exception.LoginThrottledException.class)
+    public ResponseEntity<ErrorResponse> handleLoginThrottled(app.auth.exception.LoginThrottledException ex) {
+        ErrorResponse error = new ErrorResponse("Too many requests",
+                "Too many failed sign-in attempts for this account. Please try again later.", 429, Map.of(),
+                "LOGIN_THROTTLED");
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, Long.toString(ex.getRetryAfterSeconds()))
+                .body(error);
+    }
+
+    /**
      * Converts a service-layer authorization denial into a client-safe 403 response.
      *
      * @param ex the authorization failure

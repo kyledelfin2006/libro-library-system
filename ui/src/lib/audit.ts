@@ -13,6 +13,8 @@ const ACTION_LABEL: Record<string, string> = {
   PASSWORD_CHANGED: 'Password changed',
   PASSWORD_RESET: 'Password reset by staff',
   ACCOUNT_DELETED: 'Account deleted',
+  LOGIN_FAILED: 'Sign-in failed',
+  LOGIN_BLOCKED: 'Sign-in blocked after repeated failures',
 };
 
 const ENTITY_LABEL: Record<string, string> = { BOOK: 'Book', LOAN: 'Loan', USER: 'Account' };

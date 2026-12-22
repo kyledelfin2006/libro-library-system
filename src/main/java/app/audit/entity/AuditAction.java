@@ -19,19 +19,24 @@ public enum AuditAction {
     BOOK_CHANGED,
     BOOK_DELETED,
     LOAN_MARKED_LOST,
-    LOAN_FINE_SETTLED;
+    LOAN_FINE_SETTLED,
+    LOGIN_FAILED,
+    LOGIN_BLOCKED;
 
     /**
      * Tells whether an anonymous caller performing this action is acting on their own new account.
      *
      * <p>Public signup creates a student account without any authentication, so the new account is also the
-     * actor. Every other anonymous change is attributed to the system.</p>
+     * actor. A failed or blocked sign-in is attributed to the university ID it named. Every other anonymous change is
+     * attributed to the system.</p>
      *
      * @param targetRole role of the account the event is about, or {@code null} for non-account events
      * @return true when the subject of the event is its own actor
      */
     public boolean actorIsSubject(UserRole targetRole) {
-        return this == ACCOUNT_CREATED && targetRole == UserRole.STUDENT;
+        // Public signup creates a student, and a sign-in attempt names its own account: in both the actor is the subject.
+        return (this == ACCOUNT_CREATED && targetRole == UserRole.STUDENT)
+                || this == LOGIN_FAILED || this == LOGIN_BLOCKED;
     }
 
     /** Returns the fixed, human-readable summary stored with the event. */
