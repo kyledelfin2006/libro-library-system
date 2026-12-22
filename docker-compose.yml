@@ -157,6 +157,7 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./infra/metrics/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/metrics/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
     mem_limit: 256m
     security_opt:
