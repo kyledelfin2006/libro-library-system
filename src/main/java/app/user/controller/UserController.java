@@ -68,7 +68,7 @@ public class UserController {
     @Operation(summary = "Sign up for a user account",
             description = "Creates a student account; any supplied role is ignored. Students must provide a course, and IT students must provide an approved major. Passwords must be 8–72 characters and include uppercase and lowercase letters, a number, and a symbol. Names are trimmed and email is stored lowercase.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "User created")
-    @ErrorApiResponse(responseCode = "400", description = "Request validation failed or university ID/email is already registered")
+    @ErrorApiResponse(responseCode = "400", description = "Request validation failed, the password is too common (PASSWORD_TOO_WEAK), or an account with this university ID or email already exists (ACCOUNT_ALREADY_EXISTS; the response does not say which)")
     @ErrorApiResponse(responseCode = "409", description = "A database uniqueness constraint was concurrently violated")
     @ErrorApiResponse(responseCode = "429", description = "This client has sent too many signup requests")
     public ResponseEntity<ApiResponse<UserResponseDTO>> createUser(
@@ -228,7 +228,7 @@ public class UserController {
      */
     @PutMapping("/{universityId}/password")
     @Operation(summary = "Change a user's password",
-            description = "Account owners provide their current password and a new password. A successful change clears mustChangePassword. Staff-assisted recovery uses the separate reset route. The new password must meet the 8–72 character complexity policy; password values are never returned.")
+            description = "Account owners provide their current password and a new password. A successful change clears mustChangePassword. Staff-assisted recovery uses the separate reset route. The new password must meet the 8–72 character complexity policy and must not be a common word or contain the university ID or email (PASSWORD_TOO_WEAK). A successful change ends every earlier session, so the client signs in again with the new password. Password values are never returned.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Password changed", useReturnTypeSchema = true)
     @ErrorApiResponse(responseCode = "400", description = "Password format is invalid or the current password does not match")
     @ErrorApiResponse(responseCode = "404", description = "User not found")
@@ -247,7 +247,7 @@ public class UserController {
     /** Lets authorized staff set a temporary password and require the owner to change it. */
     @PutMapping("/{universityId}/password/reset")
     @Operation(summary = "Reset a managed account password",
-            description = "Library assistants may reset student and faculty accounts; librarians may also reset library assistants. Staff cannot reset their own or a librarian account. The temporary password is never returned, and the account receives mustChangePassword=true until its owner changes it.")
+            description = "Library assistants may reset student accounts; only the librarian may reset faculty and library assistant accounts. Staff cannot reset their own or a librarian account. A common or ID/email-based temporary password is refused (PASSWORD_TOO_WEAK). The temporary password is never returned, the account receives mustChangePassword=true until its owner changes it, and every token issued before the reset stops working.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Temporary password set", useReturnTypeSchema = true)
     @ErrorApiResponse(responseCode = "400", description = "Temporary password or university ID is invalid")
     @ErrorApiResponse(responseCode = "403", description = "Caller cannot reset this account")

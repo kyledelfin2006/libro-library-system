@@ -81,7 +81,9 @@ Before changing a migration, establish whether that version has been applied to 
 - [x] Run the PostgreSQL-backed integration profile with Docker and a test-only BCrypt hash.
 - [x] Add configurable per-IP application throttling for public login and signup routes, standard 429 responses, and warning logs when a client reaches its quota.
 - [x] Provide a TLS reverse-proxy reference (`docker compose --profile proxy`) and export login-outcome and rate-limit-rejection metrics on the private management port.
-- [ ] Deploy behind TLS with a real domain, alert on the login-failure and rate-limit metrics, and add gateway throttling before scaling beyond one instance.
+- [x] Address the OWASP Top 10:2025 review: per-request account-state checks (deleted account, role change, password version, server-enforced `mustChangePassword`), librarian-only faculty resets, a per-account sign-in throttle with audited failures, no account-ID disclosure, a common-password check, locked demo accounts, a request body limit, non-echoing errors, JWT key rotation, encrypted backups, an append-only audit table, Prometheus alert rules, a pinned Maven download, and signed image provenance and SBOM verified before deploy.
+- [ ] Deploy behind TLS with a real domain, route the `infra/metrics/alerts.yml` alerts through an Alertmanager, and add gateway throttling before scaling beyond one instance.
+- [ ] Add multi-factor authentication (TOTP with recovery codes) for library assistant and librarian accounts; this needs its own design for enrollment, secret storage, and recovery.
 - [ ] Complete an independent security review before public internet exposure.
 
 ## Structure and delivery cleanup

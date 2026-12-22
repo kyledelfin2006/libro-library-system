@@ -507,7 +507,7 @@ export interface paths {
         get?: never;
         /**
          * Change a user's password
-         * @description Account owners provide their current password and a new password. A successful change clears mustChangePassword. Staff-assisted recovery uses the separate reset route. The new password must meet the 8–72 character complexity policy; password values are never returned.
+         * @description Account owners provide their current password and a new password. A successful change clears mustChangePassword. Staff-assisted recovery uses the separate reset route. The new password must meet the 8–72 character complexity policy and must not be a common word or contain the university ID or email (PASSWORD_TOO_WEAK). A successful change ends every earlier session, so the client signs in again with the new password. Password values are never returned.
          */
         put: operations["updatePassword"];
         post?: never;
@@ -527,7 +527,7 @@ export interface paths {
         get?: never;
         /**
          * Reset a managed account password
-         * @description Library assistants may reset student and faculty accounts; librarians may also reset library assistants. Staff cannot reset their own or a librarian account. The temporary password is never returned, and the account receives mustChangePassword=true until its owner changes it.
+         * @description Library assistants may reset student accounts; only the librarian may reset faculty and library assistant accounts. Staff cannot reset their own or a librarian account. A common or ID/email-based temporary password is refused (PASSWORD_TOO_WEAK). The temporary password is never returned, the account receives mustChangePassword=true until its owner changes it, and every token issued before the reset stops working.
          */
         put: operations["resetPassword"];
         post?: never;
@@ -1180,7 +1180,7 @@ export interface operations {
                     "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description This client has sent too many login requests */
+            /** @description This client has sent too many login requests, or this university ID has too many recent failed sign-ins (LOGIN_THROTTLED); Retry-After gives the wait in seconds */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2373,7 +2373,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseUserResponseDTO"];
                 };
             };
-            /** @description Request validation failed or university ID/email is already registered */
+            /** @description Request validation failed, the password is too common (PASSWORD_TOO_WEAK), or an account with this university ID or email already exists (ACCOUNT_ALREADY_EXISTS; the response does not say which) */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -66,12 +66,15 @@ library-api-system/
     |   |-- java/app/
     |   |   |-- LibraryApplication.java      root package: component scan starts here
     |   |   |-- auth/
-    |   |   |   |-- config/                  SecurityConfig, PasswordConfig, JwtConfiguration, JwtProperties, CorsProperties
+    |   |   |   |-- config/                  SecurityConfig, PasswordConfig, JwtConfiguration, JwtProperties, CorsProperties,
+    |   |   |   |                            LoginThrottleConfig, LoginThrottleProperties
     |   |   |   |-- controller/              AuthController (POST /app/auth/login)
     |   |   |   |-- dto/                     LoginRequestDTO, TokenResponseDTO
+    |   |   |   |-- exception/               LoginThrottledException (429)
     |   |   |   |-- ratelimit/               per-IP limiter for login/signup + its properties
-    |   |   |   |-- service/                 AuthService, LibroUserDetailsService
-    |   |   |   `-- web/                     JsonSecurityErrorHandler (filter-chain 401/403 bodies)
+    |   |   |   |-- repository/              LoginThrottleRepository (per-account failure counts, JDBC)
+    |   |   |   |-- service/                 AuthService, LibroUserDetailsService, AccountStateService, LoginThrottleService
+    |   |   |   `-- web/                     JsonSecurityErrorHandler (filter-chain 401/403 bodies), AccountStateFilter
     |   |   |-- book/
     |   |   |   |-- controller/              BookController
     |   |   |   |-- dto/                     BookRequestDTO, BookPatchRequestDTO, BookResponseDTO, LibraryStatisticsDTO
@@ -99,17 +102,19 @@ library-api-system/
     |   |   |   |-- exception/               UserNotFoundException
     |   |   |   |-- mapper/                  UserMapper
     |   |   |   |-- repository/              UserRepository
-    |   |   |   |-- service/                 UserService, UserAccessPolicy
-    |   |   |   `-- validation/              PasswordPolicy
+    |   |   |   |-- service/                 UserService, UserAccessPolicy, DemoAccountPolicy
+    |   |   |   `-- validation/              PasswordPolicy (composition, BCrypt bytes, common-word/ID check)
     |   |   `-- global/                      cross-cutting code shared by every feature
     |   |       |-- exception/               GlobalExceptionHandler, ResourceNotFoundException, InvalidRequestException, ConflictException
     |   |       |-- logging/                 RequestIdFilter (X-Request-Id)
     |   |       |-- openapi/                 OpenApiConfig, @ErrorApiResponse(s)
     |   |       |-- response/                ApiResponse, ErrorResponse
-    |   |       `-- time/                    LibraryTime, LibraryClockConfig (Asia/Manila Clock bean)
+    |   |       |-- time/                    LibraryTime, LibraryClockConfig (Asia/Manila Clock bean)
+    |   |       `-- web/                     RequestBodyLimitFilter (413 above the body limit)
     |   `-- resources/
     |       |-- application.properties       every setting and its default
-    |       `-- db/migration/                Flyway V1..V8 (forward-only)
+    |       |-- security/                    common-password-words.txt (PasswordPolicy word list)
+    |       `-- db/migration/                Flyway V1..V11 (forward-only)
     `-- test/
         |-- java/app/                        mirrors the main packages
         |   |-- **/*Test.java                unit and MVC-slice tests (Surefire, `./mvnw verify`)
@@ -166,7 +171,7 @@ Authorization: Bearer <token>
 
 `UserService` uses `UserRepository` for signup and account operations; `LoanService` uses it to load and lock borrowers; `LibroUserDetailsService` loads the stored password hash and role for login. Signup, login, and Actuator health probes are public; other routes require authentication. The required Base64 key is `LIBRO_JWT_SECRET_BASE64`; issuer and audience default to `libro-api`; access-token lifetime is capped at 900 seconds with 30 seconds of clock skew. Controllers do not access repositories directly. Response paths generally convert entities to DTOs through the feature mapper. Exceptions escape their originating layer and are converted to JSON by `GlobalExceptionHandler` unless rejected in the security filter chain.
 
-For the two public POST routes, the request order is `Spring Security → MVC route matching → PublicRouteRateLimitInterceptor → request-body binding and validation → controller → service`. The interceptor applies independent fixed-window quotas keyed by route and `HttpServletRequest.getRemoteAddr()`. With `SERVER_FORWARD_HEADERS_STRATEGY=native`, Tomcat resolves the address from forwarding headers sent by the trusted proxy; the interceptor does not read spoofable headers itself. This mode defaults off and requires the app port to be reachable only through that proxy. If the quota is exhausted, the interceptor writes the shared JSON error shape with HTTP 429 and `Retry-After`, then stops the MVC request. The in-memory state is bounded and local to one process; it resets on restart, is not shared between replicas, and may evict an older active counter at capacity. Fixed windows can allow a burst around a window boundary, so gateway throttling remains required before public or multi-instance deployment.
+For the two public POST routes, the request order is `Spring Security → MVC route matching → PublicRouteRateLimitInterceptor → request-body binding and validation → controller → service`. The interceptor applies independent fixed-window quotas keyed by route and `HttpServletRequest.getRemoteAddr()`. With `SERVER_FORWARD_HEADERS_STRATEGY=native`, Tomcat resolves the address from forwarding headers sent by the trusted proxy; the interceptor does not read spoofable headers itself. This mode defaults off and requires the app port to be reachable only through that proxy. If the quota is exhausted, the interceptor writes the shared JSON error shape with HTTP 429 and `Retry-After`, then stops the MVC request. The in-memory state is bounded and local to one process; it resets on restart, is not shared between replicas, and may evict an older active counter at capacity. Fixed windows can allow a burst around a window boundary, so gateway throttling remains required before public or multi-instance deployment. Inside the login service, `LoginThrottleService` adds a per-university-ID limit that is stored in PostgreSQL (shared by replicas, kept across restarts): after 5 failures in 15 minutes the ID is refused with 429 `LOGIN_THROTTLED` for 15 minutes, whatever the client address.
 
 ### Application entry point
 
@@ -355,11 +360,11 @@ Local login uses `AuthenticationManager`, `LibroUserDetailsService`, and BCrypt,
 
 `UserAccessPolicy` (called by `UserService` after it loads the target) checks the authenticated university ID against the target account for profile reads, updates, password operations, and deletion. `UserAccessPolicyTest` pins the full role matrix. Owners may manage their own profile/password. Administrators may view/manage student and faculty accounts and delete those accounts. Librarians may also view/manage/delete administrator accounts. Neither staff role may manage another librarian account; administrator/librarian self-deletion is denied. The directory returns student/faculty accounts to administrators, and also library assistants to librarians.
 
-Staff recovery uses `PUT /app/users/{universityId}/password/reset` with a validated temporary password. The service hashes it, sets `must_change_password=true`, and increments `libro.auth.password_resets` without an account label. Login and `GET /app/users/me` expose `mustChangePassword`; an owner change with the current password clears it. The server does not block other operations while the flag is set, and previously issued JWTs remain valid until expiry plus clock skew. A locked-out librarian needs the backed-up operator procedure in the runbook.
+Staff recovery uses `PUT /app/users/{universityId}/password/reset` with a validated temporary password. The service hashes it, sets `must_change_password=true`, and increments `libro.auth.password_resets` without an account label. Login and `GET /app/users/me` expose `mustChangePassword`; an owner change with the current password clears it. While the flag is true, `AccountStateFilter` allows only `GET /app/users/me` and the owner's password route (403 `PASSWORD_CHANGE_REQUIRED`). Only the librarian may reset faculty and assistant accounts; assistants reset students. Both a reset and an owner change increment `password_version`, which ends every earlier token.
 
-For account routes, Spring Security validates the Bearer token and supplies the controller's `Authentication` parameter. The controller passes `authentication.getName()` as `callerId` (the authenticated university ID), the path's `universityId` as `targetId` (the account requested), and `authentication.getAuthorities()` as the caller's granted roles. `UserService` loads the target account before checking its role. `canStaffManage` centralizes the target-role boundary shared by profile access and deletion; deletion checks ownership separately because students/faculty may delete themselves but staff accounts may not. The staff directory passes only permitted roles to its repository query, so paging and sorting operate on the visible subset. Faculty and assistant creation receive the caller's authorities and select their stored role in the service; the request body's role cannot grant access.
+For account routes, Spring Security validates the Bearer token and supplies the controller's `Authentication` parameter. The controller passes `authentication.getName()` as `callerId` (the authenticated university ID), the path's `universityId` as `targetId` (the account requested), and `authentication.getAuthorities()` as the caller's granted roles. `UserService` first denies a non-staff caller who names another account (so 404 versus 403 reveals nothing), then loads the target account and checks its role. `canStaffManage` centralizes the target-role boundary shared by profile access and deletion; deletion checks ownership separately because students/faculty may delete themselves but staff accounts may not. The staff directory passes only permitted roles to its repository query, so paging and sorting operate on the visible subset. Faculty and assistant creation receive the caller's authorities and select their stored role in the service; the request body's role cannot grant access.
 
-The current local JWT flow is implemented; deployment still needs a real TLS domain (the `proxy` profile is the reference), alerts on the login and rate-limit metrics, gateway throttling beyond one instance, and a deliberate choice about institutional SSO if it is required. The in-app rate counters are process-local and do not replace gateway limits. Swagger UI and `/v3/api-docs` are disabled by default; `LIBRO_API_DOCS_ENABLED=true` serves them publicly, and when the flag is `false` springdoc is disabled and no permit rule exists. Filter-chain 401/403 responses use the standard JSON error body through `JsonSecurityErrorHandler`. Loan operations must identify the borrower from the authenticated principal rather than a client-supplied user ID.
+The current local JWT flow is implemented; deployment still needs a real TLS domain (the `proxy` profile is the reference), an Alertmanager route for the rules in `infra/metrics/alerts.yml`, gateway throttling beyond one instance, and a deliberate choice about institutional SSO if it is required. The in-app rate counters are process-local and do not replace gateway limits. Swagger UI and `/v3/api-docs` are disabled by default; `LIBRO_API_DOCS_ENABLED=true` serves them publicly, and when the flag is `false` springdoc is disabled and no permit rule exists. Filter-chain 401/403 responses use the standard JSON error body through `JsonSecurityErrorHandler`. Loan operations must identify the borrower from the authenticated principal rather than a client-supplied user ID.
 
 ## Endpoint Inventory
 
@@ -471,7 +476,7 @@ Runtime driver used by the datasource to communicate with PostgreSQL. It is not 
 
 `spring-boot-starter-flyway` supplies the Boot 4 migration auto-configuration. Flyway 13.3.0 discovers versioned scripts in `classpath:db/migration`, records applied versions in `flyway_schema_history`, and migrates the database before JPA validation. The PostgreSQL module supplies database-specific Flyway support.
 
-Never edit a migration that may have been applied to a shared or persistent database. Add the next versioned migration (V9 or later for schema changes after the current V8). Migration filenames use Flyway's required double underscore between version and description; verify discovery during startup.
+Never edit a migration that may have been applied to a shared or persistent database. Add the next versioned migration (V12 or later for schema changes after the current V11). Migration filenames use Flyway's required double underscore between version and description; verify discovery during startup.
 
 ### Lombok
 
@@ -565,7 +570,7 @@ These defaults are set in `application.properties` and are intentional:
 
 ## Database Migration Rules
 
-`V1__create_books_table.sql` creates `books` with a `BIGSERIAL` ID, the `created_at` column, and indexes. `V2__create_users_table.sql` creates `users` with identity, role, course, major, uniqueness, format, and cross-field constraints, then inserts the historical `ADMINISTRATOR` account (library-assistant role) using the configured BCrypt hash. V3 adds the LIBRARIAN role and matching staff academic-field constraints. V4 adds `books.copy_status` and the `loans` table with state checks, foreign-key delete restrictions, borrower-history indexes, and the one-active-loan-per-copy index. V5 adds optional `books.description` and renames `price` to `replacement_cost` while preserving stored amounts. V6 adds `users.must_change_password` as non-null with a false default, preserving existing accounts. V7 adds `audit_event` and its time/entity indexes. V8 adds the loan fine columns (`fine_amount`, `fine_settled_at`, `fine_settled_by_user_id`, `fine_settlement`) with checks that only closed loans carry a frozen fine and that a settlement needs a positive fine; existing loans keep `NULL` fines. No librarian or loan data is seeded. V1 was corrected before release while the application had no persistent data; once a migration is deployed to a persistent environment, follow the forward-only rule below instead.
+`V1__create_books_table.sql` creates `books` with a `BIGSERIAL` ID, the `created_at` column, and indexes. `V2__create_users_table.sql` creates `users` with identity, role, course, major, uniqueness, format, and cross-field constraints, then inserts the historical `ADMINISTRATOR` account (library-assistant role) using the configured BCrypt hash. V3 adds the LIBRARIAN role and matching staff academic-field constraints. V4 adds `books.copy_status` and the `loans` table with state checks, foreign-key delete restrictions, borrower-history indexes, and the one-active-loan-per-copy index. V5 adds optional `books.description` and renames `price` to `replacement_cost` while preserving stored amounts. V6 adds `users.must_change_password` as non-null with a false default, preserving existing accounts. V7 adds `audit_event` and its time/entity indexes. V8 adds the loan fine columns (`fine_amount`, `fine_settled_at`, `fine_settled_by_user_id`, `fine_settlement`) with checks that only closed loans carry a frozen fine and that a settlement needs a positive fine; existing loans keep `NULL` fines. V9 adds `users.password_version` (non-null, default 0), which every password change or reset increments and which tokens carry as `pwv`. V10 adds `login_throttle`, the per-university-ID failure counter. V11 adds triggers that make `audit_event` append-only (UPDATE, DELETE, and TRUNCATE are refused). No librarian or loan data is seeded. V1 was corrected before release while the application had no persistent data; once a migration is deployed to a persistent environment, follow the forward-only rule below instead.
 
 For every schema change:
 
@@ -790,7 +795,7 @@ When a breaking change is intended, document migration guidance and update all e
 ## Known Limitations and Risks
 
 - Signup, login, and Actuator health probes are public; all other routes require stateless JWT Bearer authentication. Password changes require the account owner and current password; authorized staff use the separate reset route. The directory and cross-account profile reads are staff-only within their target-role scope.
-- A role/password change or account deletion may leave a token valid until expiry plus 30 seconds of clock skew; this is an accepted policy (see the JWT design). App-level per-IP throttles cover login and signup; before public internet exposure, the deployment gateway must add shared throttling and monitoring and prevent direct access to the app. Forwarded headers remain off by default and may be enabled only behind a trusted proxy.
+- Account deletion, a role change, or a password change or reset ends existing tokens on their next request (per-request account check; see the JWT design). A per-account throttle in PostgreSQL blocks a university ID after repeated failed sign-ins from any address. App-level per-IP throttles cover login and signup; before public internet exposure, the deployment gateway must add shared throttling and monitoring and prevent direct access to the app. Forwarded headers remain off by default and may be enabled only behind a trusted proxy.
 - Swagger UI and `/v3/api-docs` are off unless `LIBRO_API_DOCS_ENABLED=true`; enable them only where the API contract may be public.
 - CORS allows no browser origin by default; configure exact UI origins before serving a cross-origin browser client.
 - V2 creates the users table and may already be recorded in persistent databases; do not edit it after deployment.

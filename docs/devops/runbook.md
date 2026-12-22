@@ -2,7 +2,7 @@
 
 Step-by-step provisioning, deployment, backup, and recovery for the single-VM demo described in [CI/CD and DevOps](ci-cd.md). The scripts named here live in [`scripts/`](../../scripts/) and were exercised against a local Docker stack. Adapt the provider-specific VM and network steps to the host you provision.
 
-Audit events introduced in V7 are retained indefinitely. There is no automatic purge job; normal database backups include `audit_event`. Set a retention policy before its storage growth becomes material.
+Audit events introduced in V7 are retained indefinitely, and since V11 the table is append-only: database triggers refuse UPDATE, DELETE, and TRUNCATE for every role, including the application's. There is no automatic purge job; normal database backups include `audit_event`. A retention purge must be a reviewed change run by the database owner that disables `audit_event_append_only` (and `audit_event_no_truncate`) inside one transaction, deletes, and re-enables them.
 
 ## 1. Before you start
 
@@ -36,8 +36,9 @@ chmod 600 .env
 | Variable | Value |
 | --- | --- |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Your own database name, role, and a random password of at least 16 characters (`openssl rand -base64 24`). `deploy.sh` rejects placeholders such as `change_me`/`change_role` and well-known role names (`LIBRO_ALLOW_WEAK_DB_PASSWORD=1` bypasses it for throwaway rehearsals) |
-| `LIBRO_SEED_DEMO` | Set to `1` only on the public demo host: `deploy.sh` then creates the demo student (published password) and `smoke.sh` logs in as it. Unset on a real deployment, the login steps of the smoke test are skipped unless `SMOKE_UNIVERSITY_ID` and `SMOKE_PASSWORD` are supplied |
-| `LIBRO_JWT_SECRET_BASE64` | `openssl rand -base64 32` |
+| `LIBRO_SEED_DEMO` | Set to `1` only on the public demo host: `deploy.sh` then creates the demo student (published password) and `smoke.sh` logs in as it. It requires `LIBRO_DEMO_LOCKED_ACCOUNTS=2025-0001,2025-0002`, which stops visitors changing or deleting the demo accounts. Unset on a real deployment, the login steps of the smoke test are skipped unless `SMOKE_UNIVERSITY_ID` and `SMOKE_PASSWORD` are supplied |
+| `LIBRO_JWT_SECRET_BASE64` | `openssl rand -base64 32`. To rotate it without signing anyone out, see section 6 |
+| `LIBRO_BACKUP_AGE_RECIPIENT`, `LIBRO_BACKUP_REQUIRE_ENCRYPTION` | An [age](https://age-encryption.org) public key (`age1...`) and `1`: every dump is then encrypted, and an unencrypted dump is refused. Install `age` on the VM (`sudo apt install age`), generate the key pair on another machine (`age-keygen -o libro-backup.key`), and keep the private key off the VM |
 | `LIBRO_ADMIN_PASSWORD_HASH` | BCrypt hash of a **strong, unique** password for the seeded `0000-0001` account (see below) |
 | `LIBRO_BOOTSTRAP_LIBRARIAN_*` | All five values, with a BCrypt hash of a strong, unique librarian password |
 | `LIBRO_DOMAIN` | The public host name from step 1 |
@@ -80,8 +81,12 @@ Schedule a nightly backup and keep the dump count small (the volume is shared wi
 
 ```bash
 scripts/backup.sh                          # prints the dump path
-scripts/restore.sh /mnt/libro/backups/libro-<timestamp>.dump
+# Encrypted dumps (.dump.age) need the private key, copied to the VM only for the restore and removed afterwards:
+LIBRO_BACKUP_AGE_IDENTITY=/root/libro-backup.key \
+  scripts/restore.sh /mnt/libro/backups/libro-<timestamp>.dump.age
 ```
+
+Dumps contain email addresses and password hashes. With `LIBRO_BACKUP_AGE_RECIPIENT` set, `backup.sh` encrypts each dump in the pipe, so the plaintext never touches the disk, and `restore.sh` decrypts the same way. Without it, `backup.sh` logs a warning; set `LIBRO_BACKUP_REQUIRE_ENCRYPTION=1` to make that an error.
 
 The restore asks you to type the database name, takes a safety backup, replaces the data in one transaction, restarts the app, and waits for health.
 
@@ -90,6 +95,8 @@ The restore asks you to type the database name, takes a safety backup, replaces 
 - **Update.** `git pull`, then `scripts/deploy.sh`. It backs up first, records the previous image, and rolls back on a failed health check or smoke test.
 - **Web UI.** Automated deployment installs the UI for you. By hand, build it on any machine with Node 24 (`cd ui && npm ci && npm run build`) and run `tar -C ui/dist -czf - . | ssh <deploy-user>@<host> 'cd /opt/libro && scripts/install-ui.sh'`, or build in `/opt/libro/ui` directly. Caddy serves `ui/dist` from its bind mount, so no restart is needed.
 - **Metrics (optional).** `docker compose -f docker-compose.yml -f infra/docker-compose.prod.yml --env-file .env --profile metrics up -d prometheus grafana` starts Prometheus and Grafana, both on loopback. View Grafana through an SSH tunnel (`ssh -L 3000:127.0.0.1:3000 <deploy-user>@<host>`, then open `http://localhost:3000`). Grafana has no login (anonymous read-only, no admin user), which is why it must stay on loopback; never publish its port.
+- **Rotate the JWT key.** Move the current `LIBRO_JWT_SECRET_BASE64` value into `LIBRO_JWT_PREVIOUS_SECRETS_BASE64`, set a new key (`openssl rand -base64 32`), and run `scripts/deploy.sh`. Existing tokens keep working; after 15 minutes remove the old key and deploy again. If the key leaked, skip the previous-key step so every session ends at once.
+- **Alerts.** The `metrics` profile loads `infra/metrics/alerts.yml` (failed-login bursts, throttled sign-ins, rate-limit rejections, password-reset bursts, API down). Firing alerts show at `http://127.0.0.1:9090/alerts` through the same SSH tunnel style (port 9090); add an Alertmanager to deliver them.
 - **Manual rollback.** The previous image tag is in `/mnt/libro/state/previous-image`. A script rollback restarts it; if the failed release applied a Flyway migration, restore the pre-deploy backup instead, because migrations are forward-only.
 - **Never** run `docker compose down -v`; it deletes the database volume.
 
@@ -97,14 +104,14 @@ The restore asks you to type the database name, takes a safety backup, replaces 
 
 [`cd.yml`](../../.github/workflows/cd.yml) publishes an ARM64 image after every successful CI run on `main`. It deploys only after you complete this one-time setup, so do it after the manual first deploy in section 4 works.
 
-1. **Make the package pullable.** After the first publish, open the `libro-api` package on GitHub and set its visibility to **public**, because the VM pulls the image without credentials. The image contains no secrets.
+1. **Make the package pullable.** After the first publish, open the `libro-api` package on GitHub and set its visibility to **public**, because the VM pulls the image without credentials and the deploy job's `gh attestation verify` reads it anonymously. The image contains no secrets. Each published digest carries signed build provenance and a CycloneDX SBOM; the deploy job refuses any image whose provenance was not signed by this repository's `cd.yml`. Verify one by hand with `gh attestation verify oci://<image>@sha256:<digest> --repo <owner>/<repo>`.
 2. **Create a deploy key.** On your machine run `ssh-keygen -t ed25519 -N "" -f libro_deploy`, append `libro_deploy.pub` to `~/.ssh/authorized_keys` of the deploy user on the VM, and keep the private key only for the next step. The user must be in the `docker` group, and the repository must be cloned at `/opt/libro` with its `.env` in place.
 3. **Pin the host key.** Run `ssh-keyscan -t ed25519 <host>` and compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run on the VM before trusting it.
 4. **Create the environment.** In the repository settings add a `production` environment with **required reviewers** (yourself), and configure the four SSH secrets the workflow reads: VM host, deploy user, private key, and verified host key. Delete the local key files afterwards.
 5. **Turn it on.** Set the deployment-enable repository variable used by the workflow to `true`. Each successful `main` build then waits for your approval before deploying.
 6. **Protect `main`.** Require the `unit-test`, `integration-test`, `security-scan`, `ui-test`, and `e2e-test` checks in the branch rule, so only validated API and UI commits can be released.
 
-Keep manual approval until you have rehearsed a restore and a rollback on the VM. To pause deployments, disable the deployment-enable repository variable; image publishing continues.
+A manual **Run workflow** releases only `main`, and only a commit with a successful CI run. Keep manual approval until you have rehearsed a restore and a rollback on the VM. To pause deployments, disable the deployment-enable repository variable; image publishing continues.
 
 ## 8. Troubleshooting
 
