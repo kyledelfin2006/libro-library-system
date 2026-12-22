@@ -103,7 +103,7 @@ Libro is a full-stack library management system for the [Aklan State University 
 - **Catalog:** search, filter, sort, and paginate copies by title, author, genre, or replacement cost; collection and genre statistics.
 - **Loans:** students and faculty borrow for 14 days, up to three active loans each; overdue loans block new checkouts. See the [Loan Implementation Guide](docs/guides/loan.md).
 - **Accounts and roles:** public signup creates students; librarians create faculty and library-assistant accounts. Four roles (`STUDENT`, `FACULTY`, `ADMINISTRATOR`, `LIBRARIAN`) are enforced at the route and service layers.
-- **Security:** stateless HS256 JWT Bearer authentication, BCrypt passwords, per-IP rate limits on login and signup, and a uniform JSON error contract. See the [JWT Authentication Design](docs/reference/jwt-authentication-design.md).
+- **Security:** HS256 JWT Bearer authentication with rotatable keys and per-request account checks (deletion, role change, or password change ends a session at once), BCrypt passwords with a common-password check, per-IP rate limits plus a per-account sign-in throttle, an append-only audit trail, and a uniform JSON error contract. See the [JWT Authentication Design](docs/reference/jwt-authentication-design.md).
 - **Web UI:** a React app in `ui/` for sign-in, student signup, catalog and borrowing, My Loans, My Account, and staff dashboards, loan management, inventory, accounts, and audit log. See the [Web UI guide](docs/guides/web-ui.md).
 - **Operations:** Flyway-owned schema, Docker Compose, public `/livez` and `/readyz` probes, and Prometheus metrics on a private management port.
 
@@ -277,7 +277,7 @@ Authorization: Bearer <signed JWT>
 
 Successful responses use an `ApiResponse` envelope; errors use `ErrorResponse` with a `requestId` and optional stable `code`. List results are paginated (default size 12, maximum 100). Enable `LIBRO_API_DOCS_ENABLED=true` locally for `/swagger-ui.html` and `/v3/api-docs`; they are off by default. See the [Engineering Reference](docs/reference/engineering-reference.md) for the API inventory and response contracts, and the [Roles and JWT Guide](docs/reference/security-roles-and-jwt-guide.md) for permissions.
 
-After a staff-assisted reset, login and `GET /app/users/me` return `mustChangePassword: true`. The account owner changes the temporary password through `PUT /app/users/{universityId}/password` with `currentPassword` and `newPassword`; the flag then becomes false. The API reports the flag but does not block other requests while it is true, so the UI must direct the user through that change.
+After a staff-assisted reset, login and `GET /app/users/me` return `mustChangePassword: true`, and until the owner changes the password the API refuses every other route (403 `PASSWORD_CHANGE_REQUIRED`). The account owner changes the temporary password through `PUT /app/users/{universityId}/password` with `currentPassword` and `newPassword`; the flag then becomes false, and every token issued before the change stops working, so the client signs in again. Library assistants reset student passwords; only the librarian resets faculty and assistant passwords.
 
 ## Docker Infrastructure
 
@@ -333,7 +333,7 @@ Three services make up the core system, and two more are optional (profile `metr
 | [`scripts/install-ui.sh`](scripts/install-ui.sh) | Installs a built UI (tarball on stdin) into `ui/dist` in place. CD streams the artifact to it over SSH after a successful deploy. |
 | [`scripts/smoke.sh`](scripts/smoke.sh) | Post-deploy check through the proxy (readiness, liveness, login, authenticated read, anonymous rejection). |
 | [`scripts/smoke-journey.sh`](scripts/smoke-journey.sh) | Full client journey for a disposable, freshly seeded local stack. |
-| [`scripts/backup.sh`](scripts/backup.sh) / [`scripts/restore.sh`](scripts/restore.sh) | `pg_dump` and `pg_restore` through the running `db` container. |
+| [`scripts/backup.sh`](scripts/backup.sh) / [`scripts/restore.sh`](scripts/restore.sh) | `pg_dump` and `pg_restore` through the running `db` container; dumps are encrypted with `age` when `LIBRO_BACKUP_AGE_RECIPIENT` is set. |
 | [`scripts/seed-demo.sh`](scripts/seed-demo.sh) | Creates the public demo accounts and a synthetic catalog through the API. |
 | [`scripts/reset-demo.sh`](scripts/reset-demo.sh) | Local only: wipes the database volume, restarts the stack, and reseeds the demo data. |
 | [`scripts/ci/trivy-scan.sh`](scripts/ci/trivy-scan.sh) | Runs Trivy from its own pinned Docker image against the repository or a built image. Shared by CI and CD. |
@@ -402,8 +402,8 @@ All scripts use `scripts/common.sh`, which loads the private `.env` (BCrypt hash
 | --- | --- |
 | `deploy.sh [--image REF]` | Checks configuration and `.env` permissions (mode `600`); builds `libro-api:<commit>` locally or accepts a digest-pinned `--image`; runs `backup.sh` if `db` is running; `compose up -d --no-build`; waits for `library-app` to be healthy; seeds the demo student; runs `smoke.sh`; on any failure restarts the previously recorded image. The live and previous images are recorded in `$LIBRO_DATA_DIR/state`. |
 | `smoke.sh [BASE_URL]` | Checks `/readyz`, `/livez`, a patron login, an authenticated read, and that an anonymous read returns 401. |
-| `backup.sh` | `compose exec -T db pg_dump -Fc` to a `.partial` file, renamed only when complete; keeps the newest N dumps (default 7); optional object-storage upload. |
-| `restore.sh DUMP` | Confirms by typing the database name, takes a safety backup, stops `proxy` and `app`, runs `pg_restore --clean --single-transaction`, restarts and waits for health. |
+| `backup.sh` | `compose exec -T db pg_dump -Fc` to a `.partial` file, renamed only when complete; keeps the newest N dumps (default 7); encrypts to `LIBRO_BACKUP_AGE_RECIPIENT` with `age` in the pipe (`.dump.age`); optional object-storage upload. |
+| `restore.sh DUMP` | Decrypts a `.dump.age` with `LIBRO_BACKUP_AGE_IDENTITY`; confirms by typing the database name, takes a safety backup, stops `proxy` and `app`, runs `pg_restore --clean --single-transaction`, restarts and waits for health. |
 | `seed-demo.sh` | Creates demo accounts and a synthetic catalog through the API (`127.0.0.1:8080` by default). |
 | `smoke-journey.sh` | Full borrow/return/lost journey; for disposable local data only. |
 

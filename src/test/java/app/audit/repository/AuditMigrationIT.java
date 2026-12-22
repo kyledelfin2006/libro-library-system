@@ -23,6 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.data.domain.PageRequest;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** Validates the V6-to-V7 upgrade without altering existing migrations or data. */
 @ActiveProfiles("test")
@@ -63,6 +64,33 @@ class AuditMigrationIT {
                 "2099-8888", null, null, null, null, null, PageRequest.of(0, 12));
         assertEquals(2, assistant.getTotalElements());
         assertEquals(3, librarian.getTotalElements());
+    }
+
+    /** V11: audit events cannot be updated, deleted, or truncated once written; inserts still work. */
+    @Test
+    void auditEventsAreAppendOnly() {
+        new TransactionTemplate(transactions).execute(status -> {
+            audit.record(AuditAction.BOOK_CHANGED, AuditEntityType.BOOK, "888888", null);
+            events.flush();
+            assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.update(
+                    "UPDATE audit_event SET actor_university_id = 'forged' WHERE entity_id = '888888'"));
+            status.setRollbackOnly();
+            return null;
+        });
+        new TransactionTemplate(transactions).execute(status -> {
+            audit.record(AuditAction.BOOK_CHANGED, AuditEntityType.BOOK, "888888", null);
+            events.flush();
+            assertThrows(org.springframework.dao.DataAccessException.class,
+                    () -> jdbc.update("DELETE FROM audit_event WHERE entity_id = '888888'"));
+            status.setRollbackOnly();
+            return null;
+        });
+        new TransactionTemplate(transactions).execute(status -> {
+            assertThrows(org.springframework.dao.DataAccessException.class,
+                    () -> jdbc.execute("TRUNCATE audit_event"));
+            status.setRollbackOnly();
+            return null;
+        });
     }
 
     @Test

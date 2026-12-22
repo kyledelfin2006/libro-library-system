@@ -14,6 +14,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import app.user.entity.User;
 import app.user.entity.enums.UserCourse;
 import app.user.entity.enums.UserRole;
+import app.user.exception.DemoAccountLockedException;
 import app.user.exception.UserNotFoundException;
 import app.user.mapper.UserMapper;
 import app.user.repository.UserRepository;
@@ -65,6 +66,7 @@ public class UserService {
     private final MeterRegistry meterRegistry;
     /** Records account changes in the caller's transaction; a required collaborator, never optional. */
     private final AuditService audit;
+    private final DemoAccountPolicy demoAccounts;
 
     /**
      * Validates and persists a new user.
@@ -146,18 +148,17 @@ public class UserService {
             throw new InvalidRequestException("Password must not exceed 72 UTF-8 bytes");
         }
 
-        // check if university id is already used within the system
-        if (userRepository.existsByUniversityId(universityId)) {
-            throw new InvalidRequestException("University ID is already registered");
-        }
-
-        // check if email is already used within the system
-        if (userRepository.existsByEmailIgnoreCase(email)) {
-            throw new InvalidRequestException("Email is already registered");
+        // One message for either duplicate, so the public signup route does not say which identifier is registered.
+        if (userRepository.existsByUniversityId(universityId) || userRepository.existsByEmailIgnoreCase(email)) {
+            throw new InvalidRequestException("An account with this university ID or email already exists",
+                    "ACCOUNT_ALREADY_EXISTS");
         }
 
         // enforces the relationship between role, course, and IT major
         validateAcademicRules(request, role);
+
+        // Refuse composition-valid but guessable passwords, including ones built from this account's ID or email.
+        rejectWeakPassword(request.getPassword(), universityId, email);
 
         // encodes password using bcrypt
         String encodedPasswordHash = passwordEncoder.encode(request.getPassword());
@@ -214,12 +215,16 @@ public class UserService {
         String normalizedCallerId = normalizeAndValidateUniversityId(callerId);
         String normalizedTargetId = normalizeAndValidateUniversityId(targetId);
 
+        // Deny a patron looking at someone else before the lookup, so 404 versus 403 cannot reveal registered IDs.
+        accessPolicy.requireOwnerOrStaff(normalizedCallerId, normalizedTargetId, authorities);
+
         // Load the target account whose profile is being replaced.
         User user = userRepository.findByUniversityId(normalizedTargetId)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
 
         // Check ownership or staff permission before exposing or changing profile data.
         accessPolicy.requireAccountAccess(normalizedCallerId, normalizedTargetId, user.getUserRole(), authorities);
+        rejectDemoOwnerChange(normalizedCallerId, normalizedTargetId);
 
         // Require every field for this full replacement and enforce DTO constraints.
         validateRequest(request);
@@ -286,12 +291,16 @@ public class UserService {
         String normalizedCallerId = normalizeAndValidateUniversityId(callerId);
         String normalizedTargetId = normalizeAndValidateUniversityId(targetId);
 
+        // Deny a patron looking at someone else before the lookup, so 404 versus 403 cannot reveal registered IDs.
+        accessPolicy.requireOwnerOrStaff(normalizedCallerId, normalizedTargetId, authorities);
+
         // Load the account named by the target ID in the route.
         User user = userRepository.findByUniversityId(normalizedTargetId)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
 
         // Prevent a caller from changing another account without owner or staff permission.
         accessPolicy.requireAccountAccess(normalizedCallerId, normalizedTargetId, user.getUserRole(), authorities);
+        rejectDemoOwnerChange(normalizedCallerId, normalizedTargetId);
 
         // Normalize supplied values without changing the request object.
         UserPatchRequestDTO normalizedRequest = new UserPatchRequestDTO(
@@ -388,19 +397,26 @@ public class UserService {
         String normalizedCallerId = normalizeAndValidateUniversityId(callerId);
         String normalizedTargetId = normalizeAndValidateUniversityId(targetId);
 
-        // Load the account whose password hash may be replaced.
-        User user = userRepository.findByUniversityId(normalizedTargetId)
-                .orElseThrow(() -> new UserNotFoundException("User not found"));
-
-        // Only the owner can clear the recovery flag by proving knowledge of the current password.
+        // Only the owner can clear the recovery flag by proving knowledge of the current password. Checking before the
+        // lookup also keeps the route from revealing whether another ID exists.
         if (!normalizedCallerId.equals(normalizedTargetId)) {
             throw new AccessDeniedException("Access denied");
         }
+
+        // Load the account whose password hash may be replaced.
+        User user = userRepository.findByUniversityId(normalizedTargetId)
+                .orElseThrow(() -> new UserNotFoundException("User not found"));
         accessPolicy.requireAccountAccess(normalizedCallerId, normalizedTargetId, user.getUserRole(), authorities);
         validateRequiredValue(request.getCurrentPassword(), "Current password");
         if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
             throw new InvalidRequestException("Current password is incorrect", "PASSWORD_CURRENT_INCORRECT");
         }
+
+        // A public demo account may only complete a required change; otherwise a visitor could lock others out.
+        if (demoAccounts.isLocked(user.getUniversityId()) && !user.isMustChangePassword()) {
+            throw new DemoAccountLockedException();
+        }
+        rejectWeakPassword(request.getNewPassword(), user.getUniversityId(), user.getEmail());
 
         // Encode the new password before assigning it to the entity.
         String encodedPasswordHash =
@@ -409,6 +425,8 @@ public class UserService {
         // Replace only the stored hash; raw password values never reach the entity.
         user.setPasswordHash(encodedPasswordHash);
         user.setMustChangePassword(false);
+        // Revoke every token issued before this change, including the one that made this request.
+        user.setPasswordVersion(user.getPasswordVersion() + 1);
         audit.record(AuditAction.PASSWORD_CHANGED, AuditEntityType.USER, user.getUniversityId(), user.getUserRole());
     }
 
@@ -430,8 +448,12 @@ public class UserService {
         if (!PasswordPolicy.isWithinBcryptByteLimit(request.temporaryPassword())) {
             throw new InvalidRequestException("Password must not exceed 72 UTF-8 bytes");
         }
+        // A guessable temporary password would let anyone who knows the reset happened sign in first.
+        rejectWeakPassword(request.temporaryPassword(), user.getUniversityId(), user.getEmail());
         user.setPasswordHash(passwordEncoder.encode(request.temporaryPassword()));
         user.setMustChangePassword(true);
+        // End any session the owner (or someone holding their old password) still has open.
+        user.setPasswordVersion(user.getPasswordVersion() + 1);
         audit.record(AuditAction.PASSWORD_RESET, AuditEntityType.USER, user.getUniversityId(), user.getUserRole());
         // Count successful resets without account identifiers or password data in metric labels.
         meterRegistry.counter("libro.auth.password_resets").increment();
@@ -444,6 +466,33 @@ public class UserService {
      * @param <T> the DTO type
      * @throws ConstraintViolationException when one or more constraints fail
      */
+    /**
+     * Refuses a password that meets the composition rule but is common or built from the account's own details.
+     *
+     * @param password the candidate password
+     * @param universityId the account's university ID
+     * @param email the account's email
+     * @throws InvalidRequestException with code {@code PASSWORD_TOO_WEAK} when the password is too guessable
+     */
+    private void rejectWeakPassword(String password, String universityId, String email) {
+        PasswordPolicy.weakness(password, universityId, email).ifPresent(reason -> {
+            throw new InvalidRequestException(reason, "PASSWORD_TOO_WEAK");
+        });
+    }
+
+    /**
+     * Refuses an owner's own change to a public demo account. Staff changes to the account stay allowed.
+     *
+     * @param callerId normalized caller ID
+     * @param targetId normalized target ID
+     * @throws DemoAccountLockedException when the owner targets a locked demo account
+     */
+    private void rejectDemoOwnerChange(String callerId, String targetId) {
+        if (callerId.equals(targetId) && demoAccounts.isLocked(targetId)) {
+            throw new DemoAccountLockedException();
+        }
+    }
+
     private <T> void validateRequest(T request) {
         // Collect every violation so callers receive the complete result.
         Set<ConstraintViolation<T>> violations = validator.validate(request);
@@ -582,6 +631,9 @@ public class UserService {
         String normalizedCallerId = normalizeAndValidateUniversityId(callerId);
         String normalizedTargetId = normalizeAndValidateUniversityId(targetId);
 
+        // Deny a patron looking at someone else before the lookup, so 404 versus 403 cannot reveal registered IDs.
+        accessPolicy.requireOwnerOrStaff(normalizedCallerId, normalizedTargetId, authorities);
+
         // Load the requested profile using the target ID from the route.
         User user = userRepository.findByUniversityId(normalizedTargetId)
                 .orElseThrow(() -> new UserNotFoundException(normalizedTargetId));
@@ -615,12 +667,16 @@ public class UserService {
         String normalizedTargetId = normalizeAndValidateUniversityId(targetId);
         log.debug("Attempting to delete user with university ID: {}", normalizedTargetId);
 
+        // Deny a patron looking at someone else before the lookup, so 404 versus 403 cannot reveal registered IDs.
+        accessPolicy.requireOwnerOrStaff(normalizedCallerId, normalizedTargetId, authorities);
+
         // Load the account so its role can be checked before deletion.
         User user = userRepository.findByUniversityId(normalizedTargetId)
                 .orElseThrow(() -> new UserNotFoundException(normalizedTargetId));
 
         // Students/faculty may delete themselves; staff may delete the roles they manage.
         accessPolicy.requireCanDelete(normalizedCallerId, normalizedTargetId, user.getUserRole(), authorities);
+        rejectDemoOwnerChange(normalizedCallerId, normalizedTargetId);
 
         // Delete the managed entity within this transaction.
         if (userRepository.hasLoanHistory(user.getId())) {

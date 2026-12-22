@@ -49,12 +49,12 @@ class UserAccessPolicyTest {
         }
     }
 
-    /** Pins every caller and target role for staff-assisted recovery. */
+    /** Pins every caller and target role for staff-assisted recovery; faculty resets belong to the librarian alone. */
     @ParameterizedTest(name = "{0} resetting {1} -> {2}")
     @CsvSource({
             "STUDENT, STUDENT, false", "STUDENT, FACULTY, false", "STUDENT, ADMINISTRATOR, false", "STUDENT, LIBRARIAN, false",
             "FACULTY, STUDENT, false", "FACULTY, FACULTY, false", "FACULTY, ADMINISTRATOR, false", "FACULTY, LIBRARIAN, false",
-            "ADMINISTRATOR, STUDENT, true", "ADMINISTRATOR, FACULTY, true", "ADMINISTRATOR, ADMINISTRATOR, false", "ADMINISTRATOR, LIBRARIAN, false",
+            "ADMINISTRATOR, STUDENT, true", "ADMINISTRATOR, FACULTY, false", "ADMINISTRATOR, ADMINISTRATOR, false", "ADMINISTRATOR, LIBRARIAN, false",
             "LIBRARIAN, STUDENT, true", "LIBRARIAN, FACULTY, true", "LIBRARIAN, ADMINISTRATOR, true", "LIBRARIAN, LIBRARIAN, false"
     })
     void resetFollowsFullRoleMatrix(UserRole caller, UserRole target, boolean allowed) {

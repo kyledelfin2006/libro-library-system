@@ -39,16 +39,22 @@ jobs:
   image:
     name: image
     # workflow_run fires for failed CI runs too, and for CI runs started by events other than a push to main.
-    # Release only after a successful CI run on a push.
+    # Release only after a successful CI run on a push. A manual run may only release main (and must find a green CI
+    # run for that commit, checked below), so it cannot ship a branch that never went through review and CI.
     if: >-
-      github.event_name != 'workflow_run'
-      || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      || github.event_name == 'pull_request'
+      || (github.event_name == 'workflow_run'
+          && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     # Native ARM64 runner (free for public repositories): no slow QEMU emulation.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write # Only this job may push to GitHub Container Registry.
+      actions: read # Lets a manual run confirm CI passed for the commit.
+      id-token: write # Signs the provenance and SBOM attestations (Sigstore).
+      attestations: write # Stores those attestations.
     outputs:
       image: ${{ steps.publish.outputs.image }}
       sha: ${{ steps.revision.outputs.sha }}
@@ -58,6 +64,16 @@ jobs:
       - name: Resolve revision
         id: revision
         run: echo "sha=${{ github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+      # workflow_run releases only after CI succeeds; a manual run must meet the same bar for its commit.
+      - name: Require a green CI run (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.revision.outputs.sha }}
+        run: |
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" \
+            --jq '.total_count')"
+          [ "$passed" -gt 0 ] || { echo "CI has not passed for $SHA; refusing to release it"; exit 1; }
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,7 +107,31 @@ jobs:
           # After a push, RepoDigests holds "name@sha256:...": the immutable reference deploy.sh requires.
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$repo:$SHA")"
           echo "Published $digest"
-          echo "image=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "image=$digest"
+            echo "name=$repo"
+            echo "digest=${digest#*@}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Generate SBOM
+        if: github.event_name != 'pull_request'
+        run: scripts/ci/trivy-scan.sh sbom libro-api:release "$RUNNER_TEMP/libro-api.cdx.json"
+      # Signed statements, stored with the image, that this workflow built this digest from this commit, and what the
+      # image contains. The deploy job verifies the provenance before the VM may run the image.
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.publish.outputs.name }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+      - name: Attest SBOM
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ steps.publish.outputs.name }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/libro-api.cdx.json
+          push-to-registry: true
 
   ui:
     name: ui
@@ -152,7 +192,8 @@ jobs:
     timeout-minutes: 20
     environment: production
     permissions:
-      contents: read # Deploying needs no registry or token permissions.
+      contents: read # Deploying needs no registry write or token permissions.
+      attestations: read # Verifies the image's signed provenance before deploying it.
     # Never run two deployments at once, and never cancel one that is already changing the server.
     concurrency:
       group: production-deploy
@@ -163,6 +204,14 @@ jobs:
         with:
           name: libro-ui
           path: ${{ runner.temp }}/ui
+      # Deploy only an image this repository's CD workflow built and attested; any other digest stops here.
+      - name: Verify image provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ needs.image.outputs.image }}
+        run: |
+          gh attestation verify "oci://$IMAGE" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/cd.yml"
       - name: Deploy over SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

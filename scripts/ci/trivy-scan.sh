@@ -22,7 +22,7 @@ TRIVY_IMAGE="aquasec/trivy:0.58.1@sha256:ab70a02200597efa04748f210f793936eb647cb
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 POLICY=(--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile /src/.trivyignore)
 
-mode="${1:?usage: trivy-scan.sh fs | image IMAGE}"
+mode="${1:?usage: trivy-scan.sh fs | image IMAGE | sbom IMAGE OUTPUT_FILE}"
 case "$mode" in
   fs)
     # Mount the repository read-only at /src and scan it as a filesystem.
@@ -38,8 +38,18 @@ case "$mode" in
       -v "$ROOT:/src:ro" -w /src \
       "$TRIVY_IMAGE" image "${POLICY[@]}" "$image"
     ;;
+  sbom)
+    # Writes a CycloneDX SBOM of the image, for the signed SBOM attestation in cd.yml. It is not a gate.
+    image="${2:?usage: trivy-scan.sh sbom IMAGE OUTPUT_FILE}"
+    output="${3:?usage: trivy-scan.sh sbom IMAGE OUTPUT_FILE}"
+    out_dir="$(cd "$(dirname "$output")" && pwd)"
+    docker run --rm \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      -v "$out_dir:/out" \
+      "$TRIVY_IMAGE" image --format cyclonedx --output "/out/$(basename "$output")" "$image"
+    ;;
   *)
-    echo "unknown mode: $mode (expected fs or image)" >&2
+    echo "unknown mode: $mode (expected fs, image, or sbom)" >&2
     exit 2
     ;;
 esac

@@ -34,6 +34,10 @@ public class User {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;
 
+    // Incremented on every password change or reset; a Bearer token issued under another value is rejected.
+    @Column(name = "password_version", nullable = false)
+    private int passwordVersion;
+
     @NotBlank(message = "Last name is required")
     @Size(max = 50, message = "Last name must not exceed 50 characters")
     @Column(name = "last_name", nullable = false, length = 50)

@@ -21,13 +21,13 @@ Facts about the API stay in the controllers, OpenAPI, and the [Engineering Refer
 | Route | Who | What it does |
 | --- | --- | --- |
 | `/signin`, `/register` | Signed-out visitors | Sign in with a 429 countdown; student registration with course and major rules and a live password checklist. |
-| `/change-password` | Signed in | Forced when `mustChangePassword` is true. The server does not block other routes, so this is a UI guard. |
+| `/change-password` | Signed in | Forced when `mustChangePassword` is true; the server also refuses every other route until then (403 `PASSWORD_CHANGE_REQUIRED`). A successful change revokes the current token, so the page signs in again with the new password (My Account's password form does the same). |
 | `/status` | Public | Polls `/livez` and `/readyz` without credentials and draws the request path. It claims only what the probes show. |
 | `/catalog`, `/catalog/:id` | All roles | Grid and list views, debounced title search, filters, sort, pagination, all in the URL. Borrow on book detail for STUDENT and FACULTY only. |
 | `/loans` | All roles | My Loans: loan slots, current loans with Return (patrons only), and the shared borrowing history table. |
 | `/account` | All roles | For STUDENT and FACULTY, a borrowing dashboard first: lifetime books borrowed and current balance in pesos from `GET /app/loans/me/summary`, then the borrowing history (Book Name, Borrowed, Returned, Status; dates as M-D-YYYY; `Successful` for on-time returns, `Overdue` for late or still-out loans, with any fine). Then profile, password change, and a danger zone for STUDENT and FACULTY. Staff see only the profile sections. |
 | `/dashboard`, `/staff/loans`, `/inventory` | Staff | KPI tiles and charts; loan management with a Fine column, Mark as lost, and Mark paid / Waive for an unsettled fine on a returned or lost loan (confirm dialog, `PUT /app/loans/{loanId}/fine/settle`); inventory CRUD. |
-| `/accounts` | Staff | Role-scoped directory; edit, staff password reset, delete; librarian-only creation of faculty and library assistants. |
+| `/accounts` | Staff | Role-scoped directory; edit, staff password reset (faculty and assistant resets are librarian-only), delete; librarian-only creation of faculty and library assistants. |
 | `/audit` | Staff | Filterable change history. The server scopes it: assistants never see events about assistants or librarians, and are not offered those filters. |
 | `/version`, `/releases` | Staff | Running build from `/app/info`; release history generated at build time. |
 

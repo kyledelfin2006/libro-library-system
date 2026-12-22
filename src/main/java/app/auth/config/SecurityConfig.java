@@ -90,6 +90,8 @@ public class SecurityConfig {
      * @param configuredManagementPort the private Actuator port; a non-positive value, or one equal to the application
      *                                 port, keeps the Actuator paths protected
      * @param serverPort the application port
+     * @param accountStateService checks each token against its stored account; absent only in test slices that do
+     *                            not load the user repository
      * @return the configured filter chain
      * @throws Exception if the security chain cannot be built
      */
@@ -99,7 +101,9 @@ public class SecurityConfig {
             JwtAuthenticationConverter jwtAuthenticationConverter,
             @Value("${libro.api-docs.enabled:false}") boolean apiDocsEnabled,
             @Value("${management.server.port:-1}") int configuredManagementPort,
-            @Value("${server.port:8080}") int serverPort) throws Exception {
+            @Value("${server.port:8080}") int serverPort,
+            org.springframework.beans.factory.ObjectProvider<app.auth.service.AccountStateService> accountStateService)
+            throws Exception {
         // A management port equal to the application port is not private, so the open scrape rule is switched off and
         // the Actuator paths stay protected like every other route.
         int managementPort = configuredManagementPort == serverPort ? -1 : configuredManagementPort;
@@ -180,6 +184,11 @@ public class SecurityConfig {
                         .authenticationEntryPoint(new JsonSecurityErrorHandler())
                         .accessDeniedHandler(new JsonSecurityErrorHandler())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)));
+        // After the signature check, confirm the account still exists, keeps the token's role, has not changed its
+        // password since the token was issued, and is not waiting on a required password change.
+        accountStateService.ifAvailable(service -> http.addFilterAfter(
+                new app.auth.web.AccountStateFilter(service),
+                org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class));
         return http.build();
     }
 

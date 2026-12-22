@@ -39,6 +39,7 @@ describe('audit query and helpers', () => {
 
   it('labels known actions and falls back to the server summary', () => {
     expect(actionLabel('PASSWORD_RESET')).toBe('Password reset by staff');
+    expect(actionLabel('LOGIN_BLOCKED')).toBe('Sign-in blocked after repeated failures');
     expect(actionLabel('NEW_THING', 'new thing')).toBe('New thing');
     expect(isBackwardsRange('2026-11-13', '2026-11-01')).toBe(true);
     expect(isBackwardsRange('', '2026-11-01')).toBe(false);

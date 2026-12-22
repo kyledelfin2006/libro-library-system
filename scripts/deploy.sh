@@ -54,6 +54,11 @@ fi
 [ -d "$LIBRO_DATA_DIR/postgres" ] \
   || die "$LIBRO_DATA_DIR/postgres does not exist; create it on the block volume and give it to UID 70 (see the runbook)"
 
+# Demo accounts have a published password, so their owner-side changes must be locked before they are created.
+if [ "${LIBRO_SEED_DEMO:-0}" = "1" ] && [ -z "${LIBRO_DEMO_LOCKED_ACCOUNTS:-}" ]; then
+  die "LIBRO_SEED_DEMO=1 needs LIBRO_DEMO_LOCKED_ACCOUNTS=2025-0001,2025-0002 so visitors cannot change or delete the demo accounts"
+fi
+
 if [ "${LIBRO_API_DOCS_ENABLED:-false}" = "true" ]; then
   log "NOTE: Swagger UI and /v3/api-docs are enabled (intended for the synthetic-data demo only)."
 fi

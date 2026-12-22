@@ -1,0 +1,51 @@
+# Alert rules for the optional `metrics` Compose profile, loaded by infra/metrics/prometheus.yml.
+# They turn the security counters the API already exports into alerts. Firing alerts are listed at
+# http://127.0.0.1:9090/alerts (and in Grafana); add an Alertmanager to route them to email or chat.
+groups:
+  - name: libro-security
+    rules:
+      # A password-guessing burst: many rejected sign-ins in a short time, from any mix of accounts and addresses.
+      - alert: LibroLoginFailureBurst
+        expr: sum(increase(libro_auth_logins_total{result="failure"}[5m])) > 20
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 20 failed sign-ins in 5 minutes
+          description: Check the audit log (LOGIN_FAILED, LOGIN_BLOCKED) for the targeted accounts.
+
+      # The per-account throttle is refusing attempts: someone keeps trying a blocked account.
+      - alert: LibroLoginThrottled
+        expr: sum(increase(libro_auth_logins_total{result="throttled"}[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Sign-ins are being refused for a blocked account
+          description: The audit log shows which account was blocked (LOGIN_BLOCKED).
+
+      # The per-IP limiter on login or signup is rejecting requests.
+      - alert: LibroRateLimitRejections
+        expr: sum by (route) (increase(libro_rate_limit_rejections_total[10m])) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "Per-IP rate limit rejecting requests on {{ $labels.route }}"
+
+      # Many staff password resets in a short time can mean a misused staff account.
+      - alert: LibroPasswordResetBurst
+        expr: sum(increase(libro_auth_password_resets_total[1h])) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 10 staff password resets in one hour
+          description: Review PASSWORD_RESET events in the audit log and who performed them.
+
+  - name: libro-availability
+    rules:
+      - alert: LibroApiDown
+        expr: up{job="libro-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus cannot scrape the Libro API

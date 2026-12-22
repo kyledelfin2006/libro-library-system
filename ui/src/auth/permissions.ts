@@ -77,9 +77,17 @@ export function canEdit(caller: UserRole | null | undefined, callerId: string | 
   return canManage(caller, target.userRole) && callerId !== target.universityId;
 }
 
-/** Reset is for managed accounts only and never your own. */
+/**
+ * Mirrors UserAccessPolicy.requirePasswordReset for a target role: staff reset the roles they manage, except that only
+ * the librarian resets faculty passwords, so a library assistant cannot take over a faculty account.
+ */
+export function resetsRole(caller: UserRole | null | undefined, target: UserRole): boolean {
+  return can(caller, 'resetPassword') && canManage(caller, target) && (target !== 'FACULTY' || caller === 'LIBRARIAN');
+}
+
+/** Reset is for managed accounts only, never your own, and faculty resets are the librarian's alone. */
 export function canReset(caller: UserRole | null | undefined, callerId: string | undefined, target: AccountTarget): boolean {
-  return can(caller, 'resetPassword') && canManage(caller, target.userRole) && callerId !== target.universityId;
+  return resetsRole(caller, target.userRole) && callerId !== target.universityId;
 }
 
 /** Staff delete managed accounts, never their own. */

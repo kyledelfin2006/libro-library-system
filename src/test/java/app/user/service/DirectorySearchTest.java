@@ -23,7 +23,8 @@ class DirectorySearchTest {
     void assistantCannotFilterForAdministratorsAndSearchKeepsScopedRoles() {
         UserRepository repository = mock(UserRepository.class);
         UserService service = new UserService(repository, mock(PasswordEncoder.class),
-                mock(UserMapper.class), mock(Validator.class), new UserAccessPolicy(), mock(MeterRegistry.class), mock(AuditService.class));
+                mock(UserMapper.class), mock(Validator.class), new UserAccessPolicy(), mock(MeterRegistry.class), mock(AuditService.class),
+                new DemoAccountPolicy(List.of()));
         var roles = List.of(new SimpleGrantedAuthority("ROLE_ADMINISTRATOR"));
         var page = PageRequest.of(0, 12);
 

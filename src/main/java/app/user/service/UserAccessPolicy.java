@@ -33,6 +33,25 @@ public class UserAccessPolicy {
     private static final String LIBRARIAN = "ROLE_LIBRARIAN";
 
     /**
+     * Requires the caller to be the target or a staff member, before the target account is loaded.
+     * <p>
+     * Patrons may only act on their own account. Denying them before the lookup means a patron gets the same 403 for
+     * a registered and an unregistered ID, so the routes cannot be used to discover which university IDs exist.
+     * </p>
+     *
+     * @param callerId normalized university ID of the authenticated caller
+     * @param targetId normalized university ID named by the route
+     * @param authorities authorities granted to the caller
+     * @throws AccessDeniedException if a non-staff caller names another account
+     */
+    public void requireOwnerOrStaff(String callerId, String targetId,
+                                    Collection<? extends GrantedAuthority> authorities) {
+        if (!callerId.equals(targetId) && !isStaff(authorities)) {
+            throw new AccessDeniedException("Access denied");
+        }
+    }
+
+    /**
      * Requires the caller to own the target account or to be staff allowed to manage its role.
      * Used by profile reads, profile updates, and password changes.
      *
@@ -51,11 +70,28 @@ public class UserAccessPolicy {
         throw new AccessDeniedException("Access denied");
     }
 
-    /** Requires staff authority for a different account within the caller's existing management scope. */
+    /**
+     * Requires staff authority for a different account within the caller's management scope.
+     * <p>
+     * A reset hands the caller a working password for the target, so it is narrower than general management: only the
+     * librarian may reset a faculty account. Otherwise a library assistant (who may be a student volunteer) could set a
+     * faculty member's password and sign in as them.
+     * </p>
+     *
+     * @param callerId normalized university ID of the authenticated caller
+     * @param targetId normalized university ID of the account whose password is reset
+     * @param targetRole role of the loaded target account
+     * @param authorities authorities granted to the caller
+     * @throws AccessDeniedException if the caller targets themselves, an unmanaged role, or faculty without being the librarian
+     */
     public void requirePasswordReset(String callerId, String targetId, UserRole targetRole,
                                      Collection<? extends GrantedAuthority> authorities) {
         // A staff member uses the owner change route for their own password.
         if (callerId.equals(targetId) || !canStaffManage(targetRole, authorities)) {
+            throw new AccessDeniedException("Access denied");
+        }
+        // Faculty resets are reserved for the librarian.
+        if (targetRole == UserRole.FACULTY && !hasAuthority(authorities, LIBRARIAN)) {
             throw new AccessDeniedException("Access denied");
         }
     }

@@ -146,9 +146,11 @@ describe('my account', () => {
     expect(mock.mock.calls.filter((c) => c[0].includes('/password'))).toEqual([]);
   });
 
-  it('changes the password and clears the fields', async () => {
-    routeFetch({
+  it('changes the password, signs in again with the new one, and clears the fields', async () => {
+    // The change revokes the current token, so the page signs in again for a fresh one.
+    const mock = routeFetch({
       '/app/users/2025-4321/password': () => ok(null),
+      '/app/auth/login': () => ok({ accessToken: 'fresh', tokenType: 'Bearer', expiresIn: 900, mustChangePassword: false }),
       '/app/users/me': () => ok(patron),
     });
     const user = userEvent.setup();
@@ -158,6 +160,8 @@ describe('my account', () => {
     await user.click(screen.getByRole('button', { name: 'Change password' }));
     expect(await screen.findByText('Password changed.')).toBeInTheDocument();
     expect(screen.getByLabelText('New password')).toHaveValue('');
+    const login = mock.mock.calls.find(([url]) => String(url).endsWith('/app/auth/login'));
+    expect(JSON.parse(String(login?.[1]?.body))).toEqual({ universityId: '2025-4321', password: 'New#Pass456' });
   });
 
   it('shows the danger zone to students only, and staff get no delete control', () => {

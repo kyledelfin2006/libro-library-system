@@ -26,4 +26,13 @@ class ErrorCodesTest {
         assertEquals("RESOURCE_HAS_HISTORY", history.getBody().getCode());
         assertNull(handler.handleInvalidRequest(new InvalidRequestException("Other error")).getBody().getCode());
     }
+
+    /** A blocked sign-in returns 429 with its code and the seconds to wait in Retry-After. */
+    @Test
+    void loginThrottleReturnsTooManyRequestsWithRetryAfter() {
+        var throttled = handler.handleLoginThrottled(new app.auth.exception.LoginThrottledException(42));
+        assertEquals(429, throttled.getStatusCode().value());
+        assertEquals("LOGIN_THROTTLED", throttled.getBody().getCode());
+        assertEquals("42", throttled.getHeaders().getFirst("Retry-After"));
+    }
 }

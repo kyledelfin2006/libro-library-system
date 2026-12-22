@@ -174,11 +174,11 @@ class GlobalExceptionHandlerTest {
 
         ResponseEntity<ErrorResponse> response = handler.handleEndpointNotFound(exception);
 
-        assertError(response, HttpStatus.NOT_FOUND, "Endpoint not found",
-                "No handler found for GET /invalid-url");
+        assertError(response, HttpStatus.NOT_FOUND, "Endpoint not found", "No endpoint matches this request");
+        assertThat(response.getBody().getDetails()).doesNotContain("/invalid-url");
     }
 
-    /** Verifies HTTP 405 mapping and disclosure of the supported method alternatives. */
+    /** Verifies HTTP 405 mapping: alternatives go in the standard Allow header, not the error text. */
     @Test
     void shouldReturnMethodNotAllowedWhenHttpMethodIsUnsupported() {
         HttpRequestMethodNotSupportedException exception =
@@ -189,10 +189,9 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getError()).isEqualTo("Method not allowed");
-        assertThat(response.getBody().getDetails())
-                .contains("POST is not supported for this endpoint")
-                .contains("GET")
-                .contains("DELETE");
+        assertThat(response.getBody().getDetails()).isEqualTo("This method is not supported for this endpoint");
+        assertThat(response.getHeaders().getAllow()).containsExactlyInAnyOrder(
+                org.springframework.http.HttpMethod.GET, org.springframework.http.HttpMethod.DELETE);
         assertThat(response.getBody().getStatusCode()).isEqualTo(405);
     }
 
@@ -284,7 +283,7 @@ class GlobalExceptionHandlerTest {
         ResponseEntity<ErrorResponse> response = handler.handleTypeMismatch(exception);
 
         assertError(response, HttpStatus.BAD_REQUEST, "Invalid parameter",
-                "Invalid value 'not-a-number' for parameter 'maxReplacementCost'");
+                "Invalid value for parameter 'maxReplacementCost'");
     }
 
     /** Verifies the catch-all response hides the original exception's implementation detail. */

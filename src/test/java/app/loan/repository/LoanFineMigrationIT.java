@@ -83,6 +83,10 @@ class LoanFineMigrationIT {
                     + "FROM " + schema + ".users u, " + schema + ".books b WHERE b.title = 'Second' AND u.university_id = '2099-7777'"));
             assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM " + schema + ".loans", Integer.class));
 
+            // Bring the upgraded schema to the latest version, as startup would, so Hibernate validates the current
+            // mappings (including columns added after V8) against data that came through the V8 upgrade.
+            Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema)
+                    .placeholders(placeholders).load().migrate();
             // Hibernate validation checks the Loan mapping, including the new columns, against the upgraded schema.
             var registry = new StandardServiceRegistryBuilder()
                     .applySetting("hibernate.connection.datasource", source)

@@ -48,7 +48,7 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "Credentials accepted; a short-lived Bearer token is returned")
     @ErrorApiResponse(responseCode = "400", description = "Login request is missing a valid university ID or password")
     @ErrorApiResponse(responseCode = "401", description = "University ID or password is incorrect")
-    @ErrorApiResponse(responseCode = "429", description = "This client has sent too many login requests")
+    @ErrorApiResponse(responseCode = "429", description = "This client has sent too many login requests, or this university ID has too many recent failed sign-ins (LOGIN_THROTTLED); Retry-After gives the wait in seconds")
     public ResponseEntity<app.global.response.ApiResponse<TokenResponseDTO>> login(
             @Valid @RequestBody
             @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(examples = @ExampleObject(

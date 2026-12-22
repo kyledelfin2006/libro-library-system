@@ -34,6 +34,11 @@
 	}
 	@api path /app/* /livez /readyz /v3/api-docs*
 	handle @api {
+		# The API accepts only small JSON bodies. Refuse anything over 1 MB here (413) so an oversized or endless
+		# upload never reaches the application; the app also enforces its own, smaller limit.
+		request_body {
+			max_size 1MB
+		}
 		reverse_proxy app:8080
 	}
 
