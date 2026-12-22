@@ -268,6 +268,13 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleJsonParseError(HttpMessageNotReadableException ex) {
+        // A body cut off by RequestBodyLimitFilter surfaces here as an unreadable message; report it as 413.
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof app.global.web.RequestBodyTooLargeException) {
+                return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                        .body(new ErrorResponse("Payload too large", "Request body is too large", 413));
+            }
+        }
         ErrorResponse error = new ErrorResponse("Processing Error", "Invalid JSON format in request body", 400);
         return ResponseEntity.badRequest().body(error);
     }
@@ -286,7 +293,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleEndpointNotFound(NoHandlerFoundException ex) {
         ErrorResponse error = new ErrorResponse(
                 "Endpoint not found",
-                "No handler found for " + ex.getHttpMethod() + " " + ex.getRequestURL(),
+                // Do not echo the requested URL back: it is attacker-controlled text with no value to the client.
+                "No endpoint matches this request",
                 404
         );
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
@@ -302,10 +310,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
         ErrorResponse error = new ErrorResponse(
                 "Method not allowed",
-                ex.getMethod() + " is not supported for this endpoint. Supported methods: " + ex.getSupportedHttpMethods(),
+                "This method is not supported for this endpoint",
                 405
         );
-        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(error);
+        // The standard Allow header still tells a legitimate client which methods exist.
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).headers(ex.getHeaders()).body(error);
     }
 
     /**
@@ -367,8 +376,8 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-        String message = String.format("Invalid value '%s' for parameter '%s'",
-                ex.getValue(), ex.getName());
+        // Name the parameter but do not echo the submitted value back.
+        String message = String.format("Invalid value for parameter '%s'", ex.getName());
         ErrorResponse error = new ErrorResponse("Invalid parameter", message, 400);
         return ResponseEntity.badRequest().body(error);
     }

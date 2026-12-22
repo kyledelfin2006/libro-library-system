@@ -73,6 +73,7 @@ services:
       # it is left out, and the default in src/main/resources/application.properties applies. That file is
       # the single place defaults live; .env.example documents each one.
       - LIBRO_ADMIN_PASSWORD_HASH
+      - LIBRO_JWT_PREVIOUS_SECRETS_BASE64
       - LIBRO_JWT_ISSUER
       - LIBRO_JWT_AUDIENCE
       - LIBRO_JWT_ACCESS_TOKEN_TTL_SECONDS

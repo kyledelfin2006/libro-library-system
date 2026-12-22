@@ -34,6 +34,51 @@ class JwtConfigurationTest {
         assertThrows(IllegalStateException.class, () -> configuration.jwtSecretKey(properties(shortKey)));
     }
 
+    /** Tokens carry the signing key's ID, and a token signed by a retired key still verifies during rotation. */
+    @Test
+    void previousKeyStillVerifiesDuringRotation() {
+        String oldSecret = Base64.getEncoder().encodeToString(new byte[32]);
+        byte[] newBytes = new byte[32];
+        java.util.Arrays.fill(newBytes, (byte) 7);
+        String newSecret = Base64.getEncoder().encodeToString(newBytes);
+
+        var oldKey = configuration.jwtSecretKey(properties(oldSecret));
+        String oldToken = mint(configuration.jwtEncoder(oldKey));
+        var rotated = new JwtProperties("libro-api", "libro-api", newSecret, java.util.List.of(oldSecret), 900);
+        var newKey = configuration.jwtSecretKey(rotated);
+        var decoder = configuration.jwtDecoder(newKey, rotated);
+
+        var decoded = decoder.decode(oldToken);
+        assertEquals("2025-4321", decoded.getSubject());
+        assertEquals(JwtConfiguration.keyId(oldKey), decoded.getHeaders().get("kid"));
+        assertEquals("2025-4321", decoder.decode(mint(configuration.jwtEncoder(newKey))).getSubject());
+
+        // Without the old key in the previous list, its tokens are rejected.
+        var withoutOld = configuration.jwtDecoder(newKey, properties(newSecret));
+        assertThrows(org.springframework.security.oauth2.jwt.JwtException.class, () -> withoutOld.decode(oldToken));
+    }
+
+    /** A malformed retired key stops startup instead of being ignored. */
+    @Test
+    void rejectsMalformedPreviousKey() {
+        String secret = Base64.getEncoder().encodeToString(new byte[32]);
+        var bad = new JwtProperties("libro-api", "libro-api", secret, java.util.List.of("short"), 900);
+        assertThrows(IllegalStateException.class,
+                () -> configuration.jwtDecoder(configuration.jwtSecretKey(bad), bad));
+    }
+
+    /** Signs a valid Libro token the way AuthService does. */
+    private static String mint(org.springframework.security.oauth2.jwt.JwtEncoder encoder) {
+        java.time.Instant now = java.time.Instant.now();
+        var claims = org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
+                .issuer("libro-api").subject("2025-4321").audience(java.util.List.of("libro-api"))
+                .claim("roles", java.util.List.of("STUDENT")).issuedAt(now).expiresAt(now.plusSeconds(300)).build();
+        var header = org.springframework.security.oauth2.jwt.JwsHeader
+                .with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build();
+        return encoder.encode(org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(header, claims))
+                .getTokenValue();
+    }
+
     /** Builds settings around the supplied secret without loading a Spring context. */
     private JwtProperties properties(String secret) {
         return new JwtProperties("libro-api", "libro-api", secret, 900);
