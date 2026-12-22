@@ -75,7 +75,8 @@ class UserServiceTest {
             validatorFactory.getValidator(),
             new UserAccessPolicy(),
             meterRegistry,
-            audit
+            audit,
+            new DemoAccountPolicy(List.of("2025-0001"))
     );
 
     /** Persisted user fixture rebuilt before every scenario. */
@@ -596,6 +597,88 @@ class UserServiceTest {
 
         verifyNoInteractions(repository);
         verifyNoInteractions(passwordEncoder);
+    }
+
+    /** A patron naming another ID gets 403 before any lookup, so existence cannot be inferred from 404 versus 403. */
+    @Test
+    void patronCannotProbeOtherIdsForExistence() {
+        var student = authorities("STUDENT");
+        assertThrows(AccessDeniedException.class,
+                () -> userService.getUserByUniversityId("2025-1000", "2025-9998", student));
+        assertThrows(AccessDeniedException.class, () -> userService.updateUser("2025-1000", "2025-9998",
+                new UserPatchRequestDTO("A", null, null, null), student));
+        assertThrows(AccessDeniedException.class,
+                () -> userService.deleteUserByUniversityId("2025-1000", "2025-9998", student));
+        assertThrows(AccessDeniedException.class, () -> userService.updatePassword("2025-1000", "2025-9998",
+                new PasswordChangeRequestDTO("Current1!", "NewPassword2@"), student));
+        verifyNoInteractions(repository);
+    }
+
+    /** Public signup names neither identifier when one is already registered. */
+    @Test
+    void signupDuplicateDoesNotSayWhichIdentifierExists() {
+        UserCreateRequestDTO request = new UserCreateRequestDTO("2025-5555", "ValidPass1!", "Jane", "Doe", null,
+                "jane@example.com", UserRole.STUDENT, UserCourse.IS, null);
+        when(repository.existsByUniversityId("2025-5555")).thenReturn(false);
+        when(repository.existsByEmailIgnoreCase("jane@example.com")).thenReturn(true);
+
+        var error = assertThrows(app.global.exception.InvalidRequestException.class,
+                () -> userService.createUser(request));
+        assertEquals("ACCOUNT_ALREADY_EXISTS", error.getCode());
+        assertEquals("An account with this university ID or email already exists", error.getMessage());
+    }
+
+    /** A dictionary word padded to meet the composition rule is refused at signup. */
+    @Test
+    void signupRejectsCommonPassword() {
+        UserCreateRequestDTO request = new UserCreateRequestDTO("2025-5555", "Password1!", "Jane", "Doe", null,
+                "jane@example.com", UserRole.STUDENT, UserCourse.IS, null);
+
+        var error = assertThrows(app.global.exception.InvalidRequestException.class,
+                () -> userService.createUser(request));
+        assertEquals("PASSWORD_TOO_WEAK", error.getCode());
+        verify(passwordEncoder, never()).encode(anyString());
+    }
+
+    /** A new password built from the account's own university ID is refused. */
+    @Test
+    void passwordChangeRejectsOwnUniversityId() {
+        existingUser.setPasswordHash("old-hash");
+        when(passwordEncoder.matches("Current1!", "old-hash")).thenReturn(true);
+
+        var error = assertThrows(app.global.exception.InvalidRequestException.class, () -> updatePassword(
+                "2025-4321", new PasswordChangeRequestDTO("Current1!", "Xx2025-4321!")));
+        assertEquals("PASSWORD_TOO_WEAK", error.getCode());
+        assertEquals("old-hash", existingUser.getPasswordHash());
+    }
+
+    /** A public demo account's owner cannot change its profile, password, or delete it; a required change still works. */
+    @Test
+    void demoAccountOwnerChangesAreLocked() {
+        User demo = new User();
+        demo.setId(9L);
+        demo.setUniversityId("2025-0001");
+        demo.setEmail("demo.student@library.local");
+        demo.setUserRole(UserRole.STUDENT);
+        demo.setPasswordHash("demo-hash");
+        when(repository.findByUniversityId("2025-0001")).thenReturn(Optional.of(demo));
+        when(passwordEncoder.matches("DemoPatron@2026", "demo-hash")).thenReturn(true);
+        when(passwordEncoder.encode("NewPassword2@")).thenReturn("new-hash");
+        var owner = authorities("STUDENT");
+
+        assertThrows(app.user.exception.DemoAccountLockedException.class, () -> userService.updatePassword(
+                "2025-0001", "2025-0001", new PasswordChangeRequestDTO("DemoPatron@2026", "NewPassword2@"), owner));
+        assertThrows(app.user.exception.DemoAccountLockedException.class, () -> userService.updateUser(
+                "2025-0001", "2025-0001", new UserPatchRequestDTO("Mallory", null, null, null), owner));
+        assertThrows(app.user.exception.DemoAccountLockedException.class,
+                () -> userService.deleteUserByUniversityId("2025-0001", "2025-0001", owner));
+        assertEquals("demo-hash", demo.getPasswordHash());
+
+        // After a staff reset the owner may finish the required change, which is how the demo is re-seeded.
+        demo.setMustChangePassword(true);
+        userService.updatePassword("2025-0001", "2025-0001",
+                new PasswordChangeRequestDTO("DemoPatron@2026", "NewPassword2@"), owner);
+        assertEquals("new-hash", demo.getPasswordHash());
     }
 
     /** Adapts profile-update tests to the authenticated-owner service contract. */

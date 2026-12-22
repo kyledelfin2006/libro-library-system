@@ -33,6 +33,25 @@ public class UserAccessPolicy {
     private static final String LIBRARIAN = "ROLE_LIBRARIAN";
 
     /**
+     * Requires the caller to be the target or a staff member, before the target account is loaded.
+     * <p>
+     * Patrons may only act on their own account. Denying them before the lookup means a patron gets the same 403 for
+     * a registered and an unregistered ID, so the routes cannot be used to discover which university IDs exist.
+     * </p>
+     *
+     * @param callerId normalized university ID of the authenticated caller
+     * @param targetId normalized university ID named by the route
+     * @param authorities authorities granted to the caller
+     * @throws AccessDeniedException if a non-staff caller names another account
+     */
+    public void requireOwnerOrStaff(String callerId, String targetId,
+                                    Collection<? extends GrantedAuthority> authorities) {
+        if (!callerId.equals(targetId) && !isStaff(authorities)) {
+            throw new AccessDeniedException("Access denied");
+        }
+    }
+
+    /**
      * Requires the caller to own the target account or to be staff allowed to manage its role.
      * Used by profile reads, profile updates, and password changes.
      *
