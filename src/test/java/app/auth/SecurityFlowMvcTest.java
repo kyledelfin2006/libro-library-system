@@ -366,8 +366,10 @@ class SecurityFlowMvcTest {
         assertEquals(UNIVERSITY_ID, decoded.getSubject());
         assertEquals(List.of("STUDENT"), decoded.getClaimAsStringList("roles"));
         assertEquals(900, Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt()).getSeconds());
-        assertEquals(Set.of("iss", "sub", "aud", "roles", "iat", "exp"),
+        assertEquals(Set.of("iss", "sub", "aud", "roles", "pwv", "iat", "exp"),
                 decoded.getClaims().keySet());
+        // The token records the password version it was issued under, so a later change revokes it.
+        assertEquals(0L, ((Number) decoded.getClaims().get("pwv")).longValue());
         assertFalse(decoded.getClaims().containsKey("password"));
         assertFalse(decoded.getClaims().containsKey("passwordHash"));
         assertFalse(decoded.getClaims().containsKey("email"));

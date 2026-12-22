@@ -111,6 +111,10 @@ public class AuthService {
         loginThrottle.recordSuccess(authentication.getName());
         recordLogin("success");
         String role = authenticatedLibroRole(authentication);
+        // Read the stored account after authentication: its password version goes into the token, so a later change
+        // or reset revokes it, and its recovery flag is reported the same way GET /app/users/me reports it.
+        app.user.entity.User account = userRepository.findByUniversityId(authentication.getName())
+                .orElseThrow(() -> new AuthenticationServiceException("Authenticated account no longer exists"));
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plusSeconds(jwtProperties.accessTokenTtlSeconds());
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -118,6 +122,7 @@ public class AuthService {
                 .subject(authentication.getName())
                 .audience(List.of(jwtProperties.audience()))
                 .claim("roles", List.of(role))
+                .claim(AccountStateService.PASSWORD_VERSION_CLAIM, account.getPasswordVersion())
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
                 .build();
@@ -125,11 +130,8 @@ public class AuthService {
         // The configured encoder and this header both pin the supported algorithm to HS256.
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         String token = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
-        // Read the current flag after authentication, so login and /users/me report the same stored state.
-        boolean mustChangePassword = userRepository.findByUniversityId(authentication.getName())
-                .orElseThrow(() -> new AuthenticationServiceException("Authenticated account no longer exists"))
-                .isMustChangePassword();
-        return new TokenResponseDTO(token, "Bearer", jwtProperties.accessTokenTtlSeconds(), mustChangePassword);
+        return new TokenResponseDTO(token, "Bearer", jwtProperties.accessTokenTtlSeconds(),
+                account.isMustChangePassword());
     }
 
     /**

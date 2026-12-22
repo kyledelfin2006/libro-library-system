@@ -34,9 +34,9 @@ public class User {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;
 
-    // When the password last changed; Bearer tokens issued before it are rejected. Null means never since V9.
-    @Column(name = "password_changed_at")
-    private java.time.Instant passwordChangedAt;
+    // Incremented on every password change or reset; a Bearer token issued under another value is rejected.
+    @Column(name = "password_version", nullable = false)
+    private int passwordVersion;
 
     @NotBlank(message = "Last name is required")
     @Size(max = 50, message = "Last name must not exceed 50 characters")

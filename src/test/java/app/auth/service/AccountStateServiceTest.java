@@ -38,6 +38,12 @@ class AccountStateServiceTest {
                 .issuedAt(issuedAt).expiresAt(issuedAt.plusSeconds(900)).build();
     }
 
+    private static Jwt token(String role, Instant issuedAt, int passwordVersion) {
+        return Jwt.withTokenValue("t").header("alg", "HS256").subject(ID).claim("roles", List.of(role))
+                .claim(AccountStateService.PASSWORD_VERSION_CLAIM, passwordVersion)
+                .issuedAt(issuedAt).expiresAt(issuedAt.plusSeconds(900)).build();
+    }
+
     /** A current account with a matching role and no later password change proceeds. */
     @Test
     void currentAccountIsAllowed() {
@@ -59,13 +65,18 @@ class AccountStateServiceTest {
                 .isEqualTo(Decision.STALE_TOKEN);
     }
 
-    /** A password change after the token was issued revokes it; a token issued in the same second survives. */
+    /**
+     * A password change revokes every token issued under the earlier version, even one issued in the same second;
+     * a token issued after the change carries the new version. A token without the claim counts as version 0.
+     */
     @Test
     void passwordChangeRevokesEarlierTokens() {
-        user.setPasswordChangedAt(ISSUED.plusMillis(1500));
+        user.setPasswordVersion(1);
         assertThat(service.evaluate(token("STUDENT", ISSUED), "GET", "/app/books/query"))
                 .isEqualTo(Decision.STALE_TOKEN);
-        assertThat(service.evaluate(token("STUDENT", ISSUED.plusSeconds(1)), "GET", "/app/books/query"))
+        assertThat(service.evaluate(token("STUDENT", ISSUED, 0), "GET", "/app/books/query"))
+                .isEqualTo(Decision.STALE_TOKEN);
+        assertThat(service.evaluate(token("STUDENT", ISSUED, 1), "GET", "/app/books/query"))
                 .isEqualTo(Decision.ALLOW);
     }
 

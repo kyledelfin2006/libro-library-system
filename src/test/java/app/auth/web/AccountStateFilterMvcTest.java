@@ -100,7 +100,8 @@ class AccountStateFilterMvcTest {
 
     @Test
     void tokenIssuedBeforePasswordChangeIsRejected() throws Exception {
-        user.setPasswordChangedAt(Instant.now());
+        // The token below carries no version claim (version 0); a change since then moved the account to 1.
+        user.setPasswordVersion(1);
         mvc.perform(get("/app/books/query").header("Authorization", bearer(Instant.now().minusSeconds(60))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string("WWW-Authenticate", "Bearer error=\"invalid_token\""));

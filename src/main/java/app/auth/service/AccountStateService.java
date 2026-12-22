@@ -2,8 +2,6 @@ package app.auth.service;
 
 import app.user.entity.User;
 import app.user.repository.UserRepository;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -15,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>
  * The JWT signature only proves what was true at sign-in. This check closes the gap without a token denylist: a token
  * stops working as soon as its account is deleted, its role no longer matches, or its password changed after the token
- * was issued. It also enforces {@code mustChangePassword} on the server: until the owner replaces a staff-set or
+ * was issued (tracked by a password version counter, V9). It also enforces {@code mustChangePassword} on the server: until the owner replaces a staff-set or
  * librarian-chosen password, the token reaches only the routes needed to read the profile and change the password.
  * </p>
  */
@@ -31,6 +29,9 @@ public class AccountStateService {
         /** The owner must change the password before using any other route. */
         PASSWORD_CHANGE_REQUIRED
     }
+
+    /** Token claim holding the account's password version when the token was issued. */
+    public static final String PASSWORD_VERSION_CLAIM = "pwv";
 
     private final UserRepository userRepository;
 
@@ -66,11 +67,10 @@ public class AccountStateService {
             return Decision.STALE_TOKEN;
         }
 
-        // A token issued before the last password change belongs to a session the change was meant to end. The
-        // issued-at claim has whole-second precision, so compare against the change time truncated to the second.
-        Instant changedAt = user.getPasswordChangedAt();
-        Instant issuedAt = jwt.getIssuedAt();
-        if (changedAt != null && (issuedAt == null || issuedAt.isBefore(changedAt.truncatedTo(ChronoUnit.SECONDS)))) {
+        // A token issued before the last password change belongs to a session the change was meant to end. The token
+        // carries the password version it was issued under (absent means 0, as for every account before V9); an exact
+        // counter avoids comparing clocks, whose issued-at claim has only whole-second precision.
+        if (passwordVersion(jwt) != user.getPasswordVersion()) {
             return Decision.STALE_TOKEN;
         }
 
@@ -79,6 +79,20 @@ public class AccountStateService {
             return Decision.PASSWORD_CHANGE_REQUIRED;
         }
         return Decision.ALLOW;
+    }
+
+    /**
+     * Reads the password version the token was issued under.
+     *
+     * @param jwt the validated token
+     * @return the {@value #PASSWORD_VERSION_CLAIM} claim, or 0 when absent; -1 (never a stored value) when malformed
+     */
+    private static long passwordVersion(Jwt jwt) {
+        Object claim = jwt.getClaims().get(PASSWORD_VERSION_CLAIM);
+        if (claim == null) {
+            return 0;
+        }
+        return claim instanceof Number number ? number.longValue() : -1;
     }
 
     /** Returns whether the route is one an account with a required password change may still use. */

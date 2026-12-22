@@ -275,7 +275,7 @@ class UserServiceTest {
         assertEquals("new-hash", existingUser.getPasswordHash());
         assertTrue(existingUser.isMustChangePassword());
         // The reset revokes every token issued before it.
-        org.junit.jupiter.api.Assertions.assertNotNull(existingUser.getPasswordChangedAt());
+        assertEquals(1, existingUser.getPasswordVersion());
         assertEquals(before + 1, meterRegistry.counter("libro.auth.password_resets").count());
         verify(audit).record(AuditAction.PASSWORD_RESET, AuditEntityType.USER, "2025-4321", UserRole.STUDENT);
         verify(repository, never()).save(any(User.class));
@@ -485,7 +485,7 @@ class UserServiceTest {
         assertEquals("new-hash", existingUser.getPasswordHash());
         assertFalse(existingUser.isMustChangePassword());
         // The change revokes every token issued before it.
-        org.junit.jupiter.api.Assertions.assertNotNull(existingUser.getPasswordChangedAt());
+        assertEquals(1, existingUser.getPasswordVersion());
         verify(passwordEncoder).matches("Current1!", "old-hash");
         verify(passwordEncoder).encode("NewPassword2@");
         verify(repository, never()).save(any(User.class));
