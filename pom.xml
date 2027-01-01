@@ -3,7 +3,7 @@
   Libro Library API: one Spring Boot module, built with the committed Maven wrapper (./mvnw).
 
   Everyday commands (see docs/reference/engineering-reference.md for the full list):
-    ./mvnw verify                          unit + MVC tests, JaCoCo 80% line-coverage gate
+    ./mvnw verify                          unit + MVC tests, JaCoCo 90% line-coverage gate
     ./mvnw -Pintegration verify            also runs the PostgreSQL *IT suite (needs Docker for Testcontainers)
     ./mvnw -Pintegration -DskipUTs verify  ONLY the *IT suite; CI uses this so unit tests do not run twice
 -->
@@ -261,7 +261,7 @@
                 </configuration>
             </plugin>
 
-            <!-- Line-coverage measurement and the 80% gate. -->
+            <!-- Line-coverage measurement and the 90% gate. -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -283,7 +283,7 @@
                         </goals>
                     </execution>
                     <!--
-                      Fails `verify` below 80% line coverage. Unit tests alone measure about 85%.
+                      Fails `verify` below 90% line coverage. Unit tests alone measure about 92%.
                       An integration-only run (-DskipUTs) passes -Djacoco.haltOnFailure=false, because the *IT
                       suite alone is not meant to cover controllers and mappers.
                     -->
@@ -301,7 +301,7 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.80</minimum>
+                                            <minimum>0.90</minimum>
                                         </limit>
                                     </limits>
                                 </rule>

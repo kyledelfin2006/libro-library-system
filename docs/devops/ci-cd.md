@@ -48,7 +48,7 @@ The workflow runs on GitHub-hosted Ubuntu runners for every pull request (any ba
 
 | Job | Timeout | What it checks |
 | --- | ---: | --- |
-| `unit-test` | 15 min | `./mvnw -B -ntp verify`: unit and MVC suite plus the JaCoCo 80% line-coverage floor. |
+| `unit-test` | 15 min | `./mvnw -B -ntp verify`: unit and MVC suite plus the JaCoCo 90% line-coverage floor. |
 | `integration-test` | 25 min | `./mvnw -B -ntp -Pintegration -DskipUTs -Djacoco.haltOnFailure=false verify`: only the PostgreSQL 18 suite through Testcontainers (`-DskipUTs` turns off Surefire, so unit tests do not run twice), covering Flyway migrations, Hibernate schema validation, and concurrent-checkout races. |
 | `security-scan` | 20 min | [`scripts/ci/trivy-scan.sh`](../../scripts/ci/trivy-scan.sh) scans dependency manifests and the built Docker image; it fails on fixable HIGH or CRITICAL findings. Accepted exceptions live in [`.trivyignore`](../../.trivyignore) with expiry comments. |
 | `ui-test` | 15 min | Starts a test-profile API with disposable PostgreSQL, regenerates UI types from OpenAPI and checks for drift, then runs typecheck, lint, Vitest, and the production build. |
