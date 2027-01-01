@@ -13,7 +13,7 @@ The system is full-stack: a single-module Spring Boot REST API with a React/Type
 | Concern | Current choice                                                          |
 |---|-------------------------------------------------------------------------|
 | Language | Java 25                                                                 |
-| Framework | Spring Boot 4.1.2                                                       |
+| Framework | Spring Boot 4.1.4                                                       |
 | Build | Maven 3.10.0 through the committed Maven Wrapper, producing an executable Spring Boot JAR |
 | HTTP layer | Spring MVC                                                              |
 | Persistence | Spring Data JPA and Hibernate                                           |

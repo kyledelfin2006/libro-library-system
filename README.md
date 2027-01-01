@@ -7,7 +7,7 @@
 [![CI](https://github.com/kyledelfin2006/libro-library-system/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kyledelfin2006/libro-library-system/actions/workflows/ci.yml)
 [![CD](https://github.com/kyledelfin2006/libro-library-system/actions/workflows/cd.yml/badge.svg?branch=main)](https://github.com/kyledelfin2006/libro-library-system/actions/workflows/cd.yml)
 ![Java](https://img.shields.io/badge/Java-25-orange?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F?logo=springboot&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-336791?logo=postgresql&logoColor=white)
@@ -109,7 +109,7 @@ Libro is a full-stack library management system for the [Aklan State University 
 
 | Layer | Technology |
 | --- | --- |
-| Backend | Java 25, Spring Boot 4.1.2 (Web, Data JPA, Security, OAuth2 Resource Server, Validation) |
+| Backend | Java 25, Spring Boot 4.1.4 (Web, Data JPA, Security, OAuth2 Resource Server, Validation) |
 | Frontend | React 19, TypeScript, Vite, TanStack Query, React Router; Vitest, Playwright, and axe for tests |
 | Data | PostgreSQL 18, Flyway 13.3.0, Hibernate with schema validation |
 | Build and test | Maven, JUnit 5, Mockito, Testcontainers, JaCoCo |
