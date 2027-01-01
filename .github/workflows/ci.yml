@@ -1,7 +1,7 @@
 # CI for the Libro Library API (GitHub Actions).
 #
 # Five independent jobs run in parallel; any failure fails the workflow:
-#   unit-test         unit + MVC tests and the 80% JaCoCo line-coverage gate (fast, no Docker)
+#   unit-test         unit + MVC tests and the 90% JaCoCo line-coverage gate (fast, no Docker)
 #   integration-test  only the PostgreSQL *IT suite, via Testcontainers (unit tests are skipped here; see below)
 #   security-scan     Trivy: dependency manifests, then the built container image
 #   ui-test           web UI (ui/): generated API type drift, typecheck, lint, unit tests, production build
@@ -71,7 +71,7 @@ jobs:
           cache: maven
       # -Pintegration           adds Failsafe, which runs the *IT classes against a real PostgreSQL container.
       # -DskipUTs               turns off Surefire only; unit-test already ran those tests on this commit.
-      # -Djacoco.haltOnFailure=false  still writes the coverage report, but does not apply the 80% gate, which is
+      # -Djacoco.haltOnFailure=false  still writes the coverage report, but does not apply the 90% gate, which is
       #                         meant for the unit suite (the *IT suite alone does not exercise controllers).
       - name: Run PostgreSQL integration tests
         run: ./mvnw -B -ntp -Pintegration -DskipUTs -Djacoco.haltOnFailure=false verify

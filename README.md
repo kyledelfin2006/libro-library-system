@@ -7,7 +7,7 @@
 [![CI](https://github.com/kyledelfin2006/libro-library-system/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kyledelfin2006/libro-library-system/actions/workflows/ci.yml)
 [![CD](https://github.com/kyledelfin2006/libro-library-system/actions/workflows/cd.yml/badge.svg?branch=main)](https://github.com/kyledelfin2006/libro-library-system/actions/workflows/cd.yml)
 ![Java](https://img.shields.io/badge/Java-25-orange?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F?logo=springboot&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-336791?logo=postgresql&logoColor=white)
@@ -109,7 +109,7 @@ Libro is a full-stack library management system for the [Aklan State University 
 
 | Layer | Technology |
 | --- | --- |
-| Backend | Java 25, Spring Boot 4.1.2 (Web, Data JPA, Security, OAuth2 Resource Server, Validation) |
+| Backend | Java 25, Spring Boot 4.1.4 (Web, Data JPA, Security, OAuth2 Resource Server, Validation) |
 | Frontend | React 19, TypeScript, Vite, TanStack Query, React Router; Vitest, Playwright, and axe for tests |
 | Data | PostgreSQL 18, Flyway 13.3.0, Hibernate with schema validation |
 | Build and test | Maven, JUnit 5, Mockito, Testcontainers, JaCoCo |
@@ -469,7 +469,7 @@ Every pull request and every push to `main` runs five independent jobs in parall
 
 | Job | Runner and timeout | What it runs | What it proves |
 | --- | --- | --- | --- |
-| `unit-test` | `ubuntu-latest`, 15 min | JDK 25 (Temurin, Maven cache), `./mvnw -B -ntp verify` | Unit and MVC tests pass and line coverage meets the 80% JaCoCo floor. Surefire and JaCoCo reports upload as `unit-test-reports` (14 days, even on failure). |
+| `unit-test` | `ubuntu-latest`, 15 min | JDK 25 (Temurin, Maven cache), `./mvnw -B -ntp verify` | Unit and MVC tests pass and line coverage meets the 90% JaCoCo floor. Surefire and JaCoCo reports upload as `unit-test-reports` (14 days, even on failure). |
 | `integration-test` | `ubuntu-latest`, 25 min | `./mvnw -B -ntp -Pintegration -DskipUTs -Djacoco.haltOnFailure=false verify` | The `*IT` suite passes against a real PostgreSQL container via Testcontainers: Flyway migrations, schema validation, and loan concurrency. `-DskipUTs` avoids re-running unit tests; the coverage gate is not applied to this suite. Reports upload as `integration-test-reports`. |
 | `security-scan` | `ubuntu-latest`, 20 min | `scripts/ci/trivy-scan.sh fs`, then `docker build -t libro-api:ci .`, then `scripts/ci/trivy-scan.sh image libro-api:ci` | No fixable HIGH or CRITICAL vulnerabilities in `pom.xml` dependencies or in the built image (OS packages and the packaged JAR). |
 | `ui-test` | `ubuntu-latest`, 15 min | Node 24 and JDK 25, with a PostgreSQL 18 service container | Boots the API on the test profile with API docs on, regenerates `ui/src/api/schema.d.ts`, and fails on any `git diff` (generated-type drift); then `npm run typecheck`, `lint`, `test` (unit, contrast, and accessibility tests), and `build`. |
@@ -539,7 +539,7 @@ On a provisioned VM, use `scripts/deploy.sh` for a manual release or [the runboo
 
 ## Testing
 
-Run `./mvnw verify` for unit/MVC tests and the 80% line-coverage gate. Run `./mvnw -Pintegration -DskipUTs -Djacoco.haltOnFailure=false verify` for the PostgreSQL suite (unit tests run once, in the first command); it needs Docker and a test-only `LIBRO_ADMIN_PASSWORD_HASH` in the shell environment, because Maven does not load Compose's `.env`. On Windows, use `mvnw.cmd`. The [Engineering Reference](docs/reference/engineering-reference.md#testing-strategy) explains test scope and where to add coverage.
+Run `./mvnw verify` for unit/MVC tests and the 90% line-coverage gate. Run `./mvnw -Pintegration -DskipUTs -Djacoco.haltOnFailure=false verify` for the PostgreSQL suite (unit tests run once, in the first command); it needs Docker and a test-only `LIBRO_ADMIN_PASSWORD_HASH` in the shell environment, because Maven does not load Compose's `.env`. On Windows, use `mvnw.cmd`. The [Engineering Reference](docs/reference/engineering-reference.md#testing-strategy) explains test scope and where to add coverage.
 
 The web UI under `ui/` covers sign-in and registration, the catalog, borrowing and returning, My Account, and the staff dashboard, loans, inventory, accounts, audit log, status, version, and release history (see the [Web UI guide](docs/guides/web-ui.md)). Start the API, then run `npm ci` and `npm run dev` from `ui/`; Vite proxies the API routes. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` for its local checks. `npm run test:e2e` runs one Playwright journey (register, sign in, search, borrow, return, and a staff lost-resolution) against a running API and a staff login set in `E2E_STAFF_ID` and `E2E_STAFF_PASSWORD`; it writes to the database, so use a disposable one. With API docs enabled, `npm run gen:api` refreshes the checked-in TypeScript contract.
 

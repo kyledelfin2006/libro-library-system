@@ -3,7 +3,7 @@
   Libro Library API: one Spring Boot module, built with the committed Maven wrapper (./mvnw).
 
   Everyday commands (see docs/reference/engineering-reference.md for the full list):
-    ./mvnw verify                          unit + MVC tests, JaCoCo 80% line-coverage gate
+    ./mvnw verify                          unit + MVC tests, JaCoCo 90% line-coverage gate
     ./mvnw -Pintegration verify            also runs the PostgreSQL *IT suite (needs Docker for Testcontainers)
     ./mvnw -Pintegration -DskipUTs verify  ONLY the *IT suite; CI uses this so unit tests do not run twice
 -->
@@ -16,7 +16,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.2</version>
+        <version>4.1.4</version>
         <relativePath/>
     </parent>
 
@@ -38,21 +38,8 @@
         <libro.commit>unknown</libro.commit>
         <libro.build.time>off</libro.build.time>
 
-        <!--
-          Security overrides of versions managed by the Spring Boot BOM. Each one fixes a finding from the Trivy
-          scan in CI. Remove an override once the Boot parent ships the same or a newer version.
-        -->
-        <!-- Jackson 3.1 line patched for CVE-2026-91777. -->
-        <jackson-bom.version>3.1.7</jackson-bom.version>
-        <!-- springdoc still pulls in Jackson 2; keep that stack on its patched 2.21 line. -->
-        <jackson-2-bom.version>2.21.7</jackson-2-bom.version>
-        <!-- Patched Spring MVC and Tomcat releases for image-scan findings (Tomcat 11.0.29+: CVE-2026-118028). -->
-        <spring-framework.version>7.0.9</spring-framework.version>
-        <tomcat.version>11.0.30</tomcat.version>
-        <!-- Flyway engine and its PostgreSQL module must stay on the same tested version. -->
+        <!-- Flyway engine and its PostgreSQL module must stay on the same tested version; newer than the Boot BOM. -->
         <flyway.version>13.3.0</flyway.version>
-        <!-- pgjdbc 42.7.4-42.7.11: CVE-2026-54291 (SCRAM-SHA-256-PLUS downgrade); fixed in 42.7.12. -->
-        <postgresql.version>42.7.12</postgresql.version>
 
         <!-- Versions the Boot BOM does not manage. -->
         <testcontainers.version>2.0.5</testcontainers.version>
@@ -261,7 +248,7 @@
                 </configuration>
             </plugin>
 
-            <!-- Line-coverage measurement and the 80% gate. -->
+            <!-- Line-coverage measurement and the 90% gate. -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -283,7 +270,7 @@
                         </goals>
                     </execution>
                     <!--
-                      Fails `verify` below 80% line coverage. Unit tests alone measure about 85%.
+                      Fails `verify` below 90% line coverage. Unit tests alone measure about 92%.
                       An integration-only run (-DskipUTs) passes -Djacoco.haltOnFailure=false, because the *IT
                       suite alone is not meant to cover controllers and mappers.
                     -->
@@ -301,7 +288,7 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.80</minimum>
+                                            <minimum>0.90</minimum>
                                         </limit>
                                     </limits>
                                 </rule>

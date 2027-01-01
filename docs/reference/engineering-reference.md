@@ -13,7 +13,7 @@ The system is full-stack: a single-module Spring Boot REST API with a React/Type
 | Concern | Current choice                                                          |
 |---|-------------------------------------------------------------------------|
 | Language | Java 25                                                                 |
-| Framework | Spring Boot 4.1.2                                                       |
+| Framework | Spring Boot 4.1.4                                                       |
 | Build | Maven 3.10.0 through the committed Maven Wrapper, producing an executable Spring Boot JAR |
 | HTTP layer | Spring MVC                                                              |
 | Persistence | Spring Data JPA and Hibernate                                           |
@@ -504,7 +504,7 @@ Adds the Prometheus scrape format at `/actuator/prometheus` on the private manag
 - `maven-compiler-plugin` compiles Java 25 and runs Lombok's annotation processor.
 - `maven-surefire-plugin` runs `*Test` classes in `test`; `-DskipUTs` turns off only this plugin (bound to its `skip` parameter, so the standard `-DskipTests` still skips both test plugins).
 - `maven-failsafe-plugin` (in the `integration` profile) runs `*IT` classes in `integration-test` and fails the build in `verify`, after Testcontainers has shut down.
-- `jacoco-maven-plugin` attaches its agent during tests, writes an HTML/XML coverage report during `verify`, and fails `verify` below 80% line coverage (`-Djacoco.haltOnFailure=false` keeps the report but skips the gate).
+- `jacoco-maven-plugin` attaches its agent during tests, writes an HTML/XML coverage report during `verify`, and fails `verify` below 90% line coverage (`-Djacoco.haltOnFailure=false` keeps the report but skips the gate).
 
 ## Configuration and Environment
 
@@ -623,7 +623,7 @@ Persistent data lives in the `postgres_data` Docker volume. `docker compose down
 
 | Job | Command | Purpose |
 | --- | --- | --- |
-| `unit-test` | `./mvnw -B -ntp verify` | Docker-free unit and MVC suite with the 80% JaCoCo gate; uploads reports. |
+| `unit-test` | `./mvnw -B -ntp verify` | Docker-free unit and MVC suite with the 90% JaCoCo gate; uploads reports. |
 | `integration-test` | `./mvnw -B -ntp -Pintegration -DskipUTs -Djacoco.haltOnFailure=false verify` | Only the PostgreSQL suite through Testcontainers, including `LoanConcurrencyIT`. Unit tests already ran in `unit-test`. |
 | `security-scan` | `scripts/ci/trivy-scan.sh fs`, then `image` | Fails on HIGH/CRITICAL findings with a fix available, in dependencies and in the built image. Accepted findings go in `.trivyignore` with an expiry note; the same script gates the CD image. |
 | `ui-test` | `npm ci`, `npm run gen:api`, typecheck, lint, tests, build | Starts a disposable PostgreSQL service and test-profile API, rejects generated type drift, then validates the UI. |
